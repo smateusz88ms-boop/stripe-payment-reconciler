@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment reconciliation report</title>
+<style>
+  body { font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; margin: 2rem auto; max-width: 960px; padding: 0 1rem; color: #1a1a1a; }
+  h1 { font-size: 1.5rem; margin-bottom: .25rem; }
+  .meta { color: #555; margin-bottom: 1.5rem; }
+  .status { display: inline-block; padding: .25rem .75rem; border-radius: 999px; font-weight: 600; }
+  .ok { background: #e6f4ea; color: #1e6b34; }
+  .bad { background: #fdecea; color: #a3261b; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+  th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
+  th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: #666; }
+  code { font-size: .85rem; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>Payment reconciliation report</h1>
+<p class="meta">
+  {{ "Live" if report.livemode else "Test" }} mode ·
+  window {{ report.window_start }} → {{ report.window_end }} ·
+  generated {{ report.generated_at }}
+</p>
+<p>
+  {% if report.ok %}
+    <span class="status ok">All payments match</span>
+  {% else %}
+    <span class="status bad">{{ report.findings | length }} issue(s) found</span>
+  {% endif %}
+  &nbsp;{{ report.stripe_payments_checked }} Stripe payments vs {{ report.ledger_orders_checked }} orders checked
+</p>
+{% if report.counts %}
+<table>
+  <thead><tr><th>Issue</th><th>Count</th></tr></thead>
+  <tbody>
+  {% for kind, count in report.counts.items() %}
+    <tr><td>{{ kind }}</td><td>{{ count }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% if report.findings %}
+<table>
+  <thead><tr><th>Issue</th><th>Checkout session</th><th>Payment intent</th><th>Orders</th><th>Detail</th></tr></thead>
+  <tbody>
+  {% for f in report.findings %}
+    <tr>
+      <td>{{ f.kind }}</td>
+      <td><code>{{ f.checkout_session_id or "—" }}</code></td>
+      <td><code>{{ f.payment_intent_id or "—" }}</code></td>
+      <td><code>{{ f.order_ids | join(", ") or "—" }}</code></td>
+      <td>{{ f.detail }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</body>
+</html>

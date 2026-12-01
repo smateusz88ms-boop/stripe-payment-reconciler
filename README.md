@@ -1,0 +1,101 @@
+# Stripe Payment Reconciler
+
+![CI](https://github.com/OWNER/stripe-reconciler/actions/workflows/ci.yml/badge.svg)
+
+**Proves that every Stripe payment has exactly one correct order, and that refunded,
+disputed or test-mode orders never reach your shipping queue.**
+
+Typical symptoms this prevents in Stripe + Supabase / Lovable / no-code stacks:
+
+- a customer paid, closed the tab before the "thank you" page, and the order was never created;
+- Stripe retried a webhook and the customer got two shipments;
+- an order was refunded, but it still went out to the warehouse;
+- test purchases ended up in the fulfillment export.
+
+## Failure modes handled
+
+Each row is backed by a named test.
+
+| Failure mode | Behaviour | Test |
+|---|---|---|
+| Stripe delivers the same event 3× | one order, later deliveries reported as `duplicate` | `test_replayed_event_is_idempotent`, `test_concurrent_duplicate_deliveries_create_one_order` |
+| `charge.refunded` arrives before `checkout.session.completed` | final status `refunded`, never queued | `test_out_of_order_refund`, `test_final_status_is_independent_of_delivery_order` |
+| Forged / missing / stale signature | `400`, nothing written | `test_invalid_signature_rejected`, `test_signature.py` |
+| Test-mode payment | stored, never fulfillable | `test_test_mode_excluded_from_fulfillment` |
+| Buyer closes the tab after paying | order created from the webhook | `test_order_created_without_success_page` |
+| Partial refund | stays in queue, flagged `partially_refunded` | `test_partial_refund_keeps_fulfillment` |
+| Refund lands between "queue read" and "mark shipped" | shipping refused (`409`) | `test_refund_cannot_be_shipped_after_queue_read` |
+| Webhook endpoint was down, event never processed | reconciliation reports `missing_order` | `test_lost_webhook_is_found_by_reconciliation` |
+| Stripe API `2025-03-31.basil` moved `shipping_details` | both payload shapes parsed | `test_shipping_details_basil_api`, `test_shipping_details_legacy_api` |
+| Processing fails mid-way | full rollback, Stripe retry is processed (not swallowed) | `test_failed_processing_does_not_consume_event` |
+| Two first events for one order race | DB unique constraint + retry converge to one order | `test_concurrent_first_events_converge` |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    S[Stripe] -- signed webhook --> W[POST /webhooks/stripe]
+    W --> V{signature<br/>verified?}
+    V -- no --> R400[400]
+    V -- yes --> TX[(one DB transaction:<br/>claim event id + merge order facts)]
+    TX --> Q[[fulfillment_queue view<br/>live, paid, not refunded, has address]]
+    Q --> N[n8n / warehouse]
+    C[reconcile CLI / cron] -- read-only restricted key --> SA[Stripe API]
+    C --> TX
+    C --> REP[JSON + HTML report<br/>exit code 2 on findings]
+```
+
+Layers: `domain/` (pure, no I/O) → `services/` (use cases) → `adapters/` (PostgreSQL, Stripe HTTP) → `api/`, `cli.py`.
+
+### Design decisions
+
+- **Status is derived, never set.** An order stores facts (amounts, payment state, dispute state,
+  ship time). `derive_status()` is a pure function of those facts, and every merge is monotonic
+  (`max`, precedence, newest observation). The final status does not depend on event delivery order;
+  a test checks every permutation.
+- **Synchronous, transactional processing.** Event claim (`INSERT … ON CONFLICT DO NOTHING` on the
+  event id) and order update share one transaction. On any error the whole transaction rolls back
+  and the endpoint returns `5xx`, so Stripe retries. A queue-based "ack first, process later" design
+  would add a failure mode without benefit at this write volume.
+- **Shipping eligibility enforced twice:** by the domain (`mark_fulfilled` guard under a row lock)
+  and by the database (`fulfillment_queue` view + `CHECK` constraints). An integration test asserts
+  that the view and the domain predicate agree.
+- **No Stripe SDK in the hot path.** Signature verification follows Stripe's documented v1 scheme
+  and supports several secrets at once (secret rolling). The reconciliation client pins the
+  `Stripe-Version` header explicitly.
+
+## Quick start
+
+```bash
+docker compose up -d db
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env && set -a && . ./.env && set +a
+reconciler migrate
+uvicorn reconciler.api.main:create_app --factory --port 8000
+
+# second terminal: forward test-mode events and set STRIPE_WEBHOOK_SECRETS to the printed whsec_
+stripe listen --forward-to localhost:8000/webhooks/stripe
+stripe trigger checkout.session.completed
+
+reconciler reconcile --since 2026-11-01 --until 2026-12-01 --out-dir reports
+```
+
+## Tests
+
+```bash
+pytest                                   # unit + API (in-memory adapter)
+TEST_DATABASE_URL=postgresql://reconciler:reconciler@localhost:5432/reconciler pytest -m integration
+```
+
+CI runs the full suite against PostgreSQL 16 and fails if integration tests are skipped.
+
+## HTTP API
+
+| Method | Path | Auth |
+|---|---|---|
+| `POST` | `/webhooks/stripe` | Stripe signature |
+| `GET` | `/fulfillment-queue?limit=100` | `Bearer ADMIN_API_TOKEN` |
+| `POST` | `/orders/{id}/fulfill` | `Bearer ADMIN_API_TOKEN` |
+| `GET` | `/reconciliation?since=…&until=…&format=json\|html` | `Bearer ADMIN_API_TOKEN` |
+| `GET` | `/health` | none |
