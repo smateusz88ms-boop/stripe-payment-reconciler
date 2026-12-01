@@ -1,0 +1,651 @@
+[
+  {
+    "api_version": "2026-11-18.endive",
+    "created": 1796120117,
+    "data": {
+      "object": {
+        "amount": 3000,
+        "amount_captured": 3000,
+        "amount_refunded": 0,
+        "application": null,
+        "application_fee": null,
+        "application_fee_amount": null,
+        "balance_transaction": null,
+        "billing_details": {
+          "address": {
+            "city": "South San Francisco",
+            "country": "US",
+            "line1": "354 Oyster Point Blvd",
+            "line2": null,
+            "postal_code": "94080",
+            "state": "CA"
+          },
+          "email": "stripe@example.com",
+          "name": "Jenny Rosen",
+          "phone": null,
+          "tax_id": null
+        },
+        "calculated_statement_descriptor": "Stripe",
+        "captured": true,
+        "created": 1796120117,
+        "currency": "usd",
+        "customer": null,
+        "description": null,
+        "destination": null,
+        "dispute": "du_Rec00001",
+        "disputed": true,
+        "failure_balance_transaction": null,
+        "failure_code": null,
+        "failure_message": null,
+        "fraud_details": {},
+        "id": "ch_Rec00002",
+        "livemode": false,
+        "metadata": {},
+        "object": "charge",
+        "on_behalf_of": null,
+        "order": null,
+        "outcome": {
+          "advice_code": null,
+          "network_advice_code": null,
+          "network_decline_code": null,
+          "network_status": "approved_by_network",
+          "reason": null,
+          "risk_level": "normal",
+          "risk_score": 36,
+          "seller_message": "Payment complete.",
+          "type": "authorized"
+        },
+        "paid": true,
+        "payment_intent": "pi_Rec00002",
+        "payment_method": "pm_Rec00002",
+        "payment_method_details": {
+          "card": {
+            "amount_authorized": 3000,
+            "authorization_code": "366048",
+            "brand": "visa",
+            "checks": {
+              "address_line1_check": "pass",
+              "address_postal_code_check": "pass",
+              "cvc_check": "pass"
+            },
+            "country": "US",
+            "electronic_commerce_indicator": "07",
+            "exp_month": 12,
+            "exp_year": 2027,
+            "extended_authorization": {
+              "status": "disabled"
+            },
+            "fingerprint": "redactedFprint00",
+            "funding": "credit",
+            "incremental_authorization": {
+              "status": "unavailable"
+            },
+            "installments": null,
+            "last4": "0259",
+            "mandate": null,
+            "multicapture": {
+              "status": "unavailable"
+            },
+            "network": "visa",
+            "network_token": {
+              "used": false
+            },
+            "network_transaction_id": "671025555666710",
+            "overcapture": {
+              "maximum_amount_capturable": 3000,
+              "status": "unavailable"
+            },
+            "regulated_status": "unregulated",
+            "three_d_secure": null,
+            "transaction_link_id": null,
+            "wallet": null
+          },
+          "type": "card"
+        },
+        "radar_options": {},
+        "receipt_email": null,
+        "receipt_number": null,
+        "receipt_url": "https://pay.stripe.com/receipts/payment/redacted",
+        "refunded": false,
+        "review": null,
+        "shipping": {
+          "address": {
+            "city": "San Francisco",
+            "country": "US",
+            "line1": "510 Townsend St",
+            "line2": null,
+            "postal_code": "94103",
+            "state": "CA"
+          },
+          "carrier": null,
+          "name": "Jenny Rosen",
+          "phone": null,
+          "tracking_number": null
+        },
+        "source": null,
+        "source_transfer": null,
+        "statement_descriptor": null,
+        "statement_descriptor_suffix": null,
+        "status": "succeeded",
+        "transfer_data": null,
+        "transfer_group": null
+      }
+    },
+    "id": "evt_Rec00003",
+    "livemode": false,
+    "object": "event",
+    "pending_webhooks": 2,
+    "request": {
+      "id": null,
+      "idempotency_key": "00000000-0000-4000-8000-000000000002"
+    },
+    "type": "charge.succeeded"
+  },
+  {
+    "api_version": "2026-11-18.endive",
+    "created": 1796120120,
+    "data": {
+      "object": {
+        "amount": 3000,
+        "balance_transaction": "txn_Rec00001",
+        "balance_transactions": [
+          {
+            "amount": -12233,
+            "available_on": 1796120119,
+            "balance_type": "payments",
+            "created": 1796120119,
+            "currency": "pln",
+            "description": "Chargeback withdrawal for ch_Rec00002",
+            "exchange_rate": null,
+            "fee": 9000,
+            "fee_details": [
+              {
+                "amount": 9000,
+                "application": null,
+                "currency": "pln",
+                "description": "Dispute fee",
+                "type": "stripe_fee"
+              }
+            ],
+            "id": "txn_Rec00001",
+            "net": -21233,
+            "object": "balance_transaction",
+            "reporting_category": "dispute",
+            "source": "du_Rec00001",
+            "status": "available",
+            "type": "adjustment"
+          }
+        ],
+        "charge": "ch_Rec00002",
+        "created": 1796120119,
+        "currency": "usd",
+        "enhanced_eligibility_types": [],
+        "evidence": {
+          "access_activity_log": null,
+          "appeal": null,
+          "billing_address": null,
+          "cancellation_policy": null,
+          "cancellation_policy_disclosure": null,
+          "cancellation_rebuttal": null,
+          "customer_communication": null,
+          "customer_email_address": null,
+          "customer_name": null,
+          "customer_purchase_ip": null,
+          "customer_signature": null,
+          "duplicate_charge_documentation": null,
+          "duplicate_charge_explanation": null,
+          "duplicate_charge_id": null,
+          "enhanced_evidence": {},
+          "product_description": null,
+          "receipt": null,
+          "refund_policy": null,
+          "refund_policy_disclosure": null,
+          "refund_refusal_explanation": null,
+          "service_date": null,
+          "service_documentation": null,
+          "shipping_address": null,
+          "shipping_carrier": null,
+          "shipping_date": null,
+          "shipping_documentation": null,
+          "shipping_tracking_number": null,
+          "uncategorized_file": null,
+          "uncategorized_text": null
+        },
+        "evidence_details": {
+          "due_by": 1796860799,
+          "enhanced_eligibility": {},
+          "has_evidence": false,
+          "past_due": false,
+          "submission_count": 0,
+          "submission_method": "not_submitted"
+        },
+        "id": "du_Rec00001",
+        "intended_submission_method": "prefer_manual",
+        "is_charge_refundable": false,
+        "livemode": false,
+        "metadata": {},
+        "object": "dispute",
+        "payment_intent": "pi_Rec00002",
+        "payment_method_details": {
+          "card": {
+            "brand": "visa",
+            "case_type": "chargeback",
+            "network": "visa",
+            "network_reason_code": "10.4"
+          },
+          "type": "card"
+        },
+        "reason": "fraudulent",
+        "status": "needs_response"
+      }
+    },
+    "id": "evt_Rec00004",
+    "livemode": false,
+    "object": "event",
+    "pending_webhooks": 2,
+    "request": {
+      "id": null,
+      "idempotency_key": "00000000-0000-4000-8000-000000000002"
+    },
+    "type": "charge.dispute.created"
+  },
+  {
+    "api_version": "2026-11-18.endive",
+    "created": 1796120120,
+    "data": {
+      "object": {
+        "adaptive_pricing": {
+          "enabled": true
+        },
+        "after_expiration": null,
+        "allow_promotion_codes": null,
+        "allowed_payment_method_types": null,
+        "amount_subtotal": 3000,
+        "amount_total": 3000,
+        "automatic_tax": {
+          "address_collection_precision": null,
+          "enabled": false,
+          "liability": null,
+          "provider": null,
+          "status": null
+        },
+        "billing_address_collection": null,
+        "branding_settings": {
+          "background_color": "#ffffff",
+          "border_style": "rounded",
+          "button_color": "#0074d4",
+          "display_name": "Example Store",
+          "font_family": "default",
+          "icon": null,
+          "logo": null
+        },
+        "cancel_url": "https://example.com/cancel",
+        "client_reference_id": null,
+        "client_secret": null,
+        "collected_information": null,
+        "consent": null,
+        "consent_collection": null,
+        "created": 1796120116,
+        "currency": "usd",
+        "currency_conversion": null,
+        "custom_fields": [],
+        "custom_text": {
+          "after_submit": null,
+          "shipping_address": null,
+          "submit": null,
+          "terms_of_service_acceptance": null
+        },
+        "customer": null,
+        "customer_account": null,
+        "customer_creation": "if_required",
+        "customer_details": {
+          "address": {
+            "city": "South San Francisco",
+            "country": "US",
+            "line1": "354 Oyster Point Blvd",
+            "line2": null,
+            "postal_code": "94080",
+            "state": "CA"
+          },
+          "business_name": null,
+          "email": "stripe@example.com",
+          "individual_name": null,
+          "name": "Jenny Rosen",
+          "phone": null,
+          "tax_exempt": "none",
+          "tax_ids": []
+        },
+        "customer_email": null,
+        "discounts": [],
+        "expires_at": 1796206516,
+        "id": "cs_test_Rec00002",
+        "integration_identifier": null,
+        "invoice": null,
+        "invoice_creation": {
+          "enabled": false,
+          "invoice_data": {
+            "account_tax_ids": null,
+            "custom_fields": null,
+            "description": null,
+            "footer": null,
+            "issuer": null,
+            "metadata": {},
+            "rendering_options": null
+          }
+        },
+        "livemode": false,
+        "locale": null,
+        "managed_payments": {
+          "enabled": false
+        },
+        "marketing_attributions": null,
+        "metadata": {},
+        "mode": "payment",
+        "object": "checkout.session",
+        "origin_context": null,
+        "payment_intent": "pi_Rec00002",
+        "payment_link": null,
+        "payment_method_collection": "if_required",
+        "payment_method_configuration_details": {
+          "id": "pmc_Rec00001",
+          "parent": null
+        },
+        "payment_method_options": {
+          "card": {
+            "request_three_d_secure": "automatic"
+          }
+        },
+        "payment_method_types": [
+          "card",
+          "link"
+        ],
+        "payment_status": "paid",
+        "permissions": null,
+        "phone_number_collection": {
+          "enabled": false
+        },
+        "recovered_from": null,
+        "saved_payment_method_options": null,
+        "setup_intent": null,
+        "shipping_address_collection": null,
+        "shipping_cost": null,
+        "shipping_options": [],
+        "status": "complete",
+        "submit_type": null,
+        "subscription": null,
+        "success_url": "https://example.com/success",
+        "total_details": {
+          "amount_discount": 0,
+          "amount_shipping": 0,
+          "amount_tax": 0
+        },
+        "ui_mode": "hosted_page",
+        "url": null,
+        "wallet_options": null
+      }
+    },
+    "id": "evt_Rec00005",
+    "livemode": false,
+    "object": "event",
+    "pending_webhooks": 2,
+    "request": {
+      "id": null,
+      "idempotency_key": null
+    },
+    "type": "checkout.session.completed"
+  },
+  {
+    "api_version": "2026-11-18.endive",
+    "created": 1796120120,
+    "data": {
+      "object": {
+        "amount": 3000,
+        "balance_transaction": "txn_Rec00001",
+        "balance_transactions": [
+          {
+            "amount": -12233,
+            "available_on": 1796120119,
+            "balance_type": "payments",
+            "created": 1796120119,
+            "currency": "pln",
+            "description": "Chargeback withdrawal for ch_Rec00002",
+            "exchange_rate": null,
+            "fee": 9000,
+            "fee_details": [
+              {
+                "amount": 9000,
+                "application": null,
+                "currency": "pln",
+                "description": "Dispute fee",
+                "type": "stripe_fee"
+              }
+            ],
+            "id": "txn_Rec00001",
+            "net": -21233,
+            "object": "balance_transaction",
+            "reporting_category": "dispute",
+            "source": "du_Rec00001",
+            "status": "available",
+            "type": "adjustment"
+          }
+        ],
+        "charge": "ch_Rec00002",
+        "created": 1796120119,
+        "currency": "usd",
+        "enhanced_eligibility_types": [],
+        "evidence": {
+          "access_activity_log": null,
+          "appeal": null,
+          "billing_address": null,
+          "cancellation_policy": null,
+          "cancellation_policy_disclosure": null,
+          "cancellation_rebuttal": null,
+          "customer_communication": null,
+          "customer_email_address": null,
+          "customer_name": null,
+          "customer_purchase_ip": null,
+          "customer_signature": null,
+          "duplicate_charge_documentation": null,
+          "duplicate_charge_explanation": null,
+          "duplicate_charge_id": null,
+          "enhanced_evidence": {},
+          "product_description": null,
+          "receipt": null,
+          "refund_policy": null,
+          "refund_policy_disclosure": null,
+          "refund_refusal_explanation": null,
+          "service_date": null,
+          "service_documentation": null,
+          "shipping_address": null,
+          "shipping_carrier": null,
+          "shipping_date": null,
+          "shipping_documentation": null,
+          "shipping_tracking_number": null,
+          "uncategorized_file": null,
+          "uncategorized_text": null
+        },
+        "evidence_details": {
+          "due_by": 1796860799,
+          "enhanced_eligibility": {},
+          "has_evidence": false,
+          "past_due": false,
+          "submission_count": 0,
+          "submission_method": "not_submitted"
+        },
+        "id": "du_Rec00001",
+        "intended_submission_method": "prefer_manual",
+        "is_charge_refundable": false,
+        "livemode": false,
+        "metadata": {},
+        "object": "dispute",
+        "payment_intent": "pi_Rec00002",
+        "payment_method_details": {
+          "card": {
+            "brand": "visa",
+            "case_type": "chargeback",
+            "network": "visa",
+            "network_reason_code": "10.4"
+          },
+          "type": "card"
+        },
+        "reason": "fraudulent",
+        "status": "needs_response"
+      }
+    },
+    "id": "evt_Rec00006",
+    "livemode": false,
+    "object": "event",
+    "pending_webhooks": 2,
+    "request": {
+      "id": null,
+      "idempotency_key": "00000000-0000-4000-8000-000000000002"
+    },
+    "type": "charge.dispute.funds_withdrawn"
+  },
+  {
+    "api_version": "2026-11-18.endive",
+    "created": 1796120122,
+    "data": {
+      "object": {
+        "amount": 3000,
+        "amount_captured": 3000,
+        "amount_refunded": 0,
+        "application": null,
+        "application_fee": null,
+        "application_fee_amount": null,
+        "balance_transaction": "txn_Rec00002",
+        "billing_details": {
+          "address": {
+            "city": "South San Francisco",
+            "country": "US",
+            "line1": "354 Oyster Point Blvd",
+            "line2": null,
+            "postal_code": "94080",
+            "state": "CA"
+          },
+          "email": "stripe@example.com",
+          "name": "Jenny Rosen",
+          "phone": null,
+          "tax_id": null
+        },
+        "calculated_statement_descriptor": "Stripe",
+        "captured": true,
+        "created": 1796120117,
+        "currency": "usd",
+        "customer": null,
+        "description": null,
+        "destination": null,
+        "dispute": "du_Rec00001",
+        "disputed": true,
+        "failure_balance_transaction": null,
+        "failure_code": null,
+        "failure_message": null,
+        "fraud_details": {},
+        "id": "ch_Rec00002",
+        "livemode": false,
+        "metadata": {},
+        "object": "charge",
+        "on_behalf_of": null,
+        "order": null,
+        "outcome": {
+          "advice_code": null,
+          "network_advice_code": null,
+          "network_decline_code": null,
+          "network_status": "approved_by_network",
+          "reason": null,
+          "risk_level": "normal",
+          "risk_score": 36,
+          "seller_message": "Payment complete.",
+          "type": "authorized"
+        },
+        "paid": true,
+        "payment_intent": "pi_Rec00002",
+        "payment_method": "pm_Rec00002",
+        "payment_method_details": {
+          "card": {
+            "amount_authorized": 3000,
+            "authorization_code": "366048",
+            "brand": "visa",
+            "checks": {
+              "address_line1_check": "pass",
+              "address_postal_code_check": "pass",
+              "cvc_check": "pass"
+            },
+            "country": "US",
+            "electronic_commerce_indicator": "07",
+            "exp_month": 12,
+            "exp_year": 2027,
+            "extended_authorization": {
+              "status": "disabled"
+            },
+            "fingerprint": "redactedFprint00",
+            "funding": "credit",
+            "incremental_authorization": {
+              "status": "unavailable"
+            },
+            "installments": null,
+            "last4": "0259",
+            "mandate": null,
+            "multicapture": {
+              "status": "unavailable"
+            },
+            "network": "visa",
+            "network_token": {
+              "used": false
+            },
+            "network_transaction_id": "671025555666710",
+            "overcapture": {
+              "maximum_amount_capturable": 3000,
+              "status": "unavailable"
+            },
+            "regulated_status": "unregulated",
+            "three_d_secure": null,
+            "transaction_link_id": null,
+            "wallet": null
+          },
+          "type": "card"
+        },
+        "radar_options": {},
+        "receipt_email": null,
+        "receipt_number": null,
+        "receipt_url": "https://pay.stripe.com/receipts/payment/redacted",
+        "refunded": false,
+        "review": null,
+        "shipping": {
+          "address": {
+            "city": "San Francisco",
+            "country": "US",
+            "line1": "510 Townsend St",
+            "line2": null,
+            "postal_code": "94103",
+            "state": "CA"
+          },
+          "carrier": null,
+          "name": "Jenny Rosen",
+          "phone": null,
+          "tracking_number": null
+        },
+        "source": null,
+        "source_transfer": null,
+        "statement_descriptor": null,
+        "statement_descriptor_suffix": null,
+        "status": "succeeded",
+        "transfer_data": null,
+        "transfer_group": null
+      },
+      "previous_attributes": {
+        "balance_transaction": null,
+        "receipt_url": "https://pay.stripe.com/receipts/payment/redacted"
+      }
+    },
+    "id": "evt_Rec00007",
+    "livemode": false,
+    "object": "event",
+    "pending_webhooks": 2,
+    "request": {
+      "id": null,
+      "idempotency_key": null
+    },
+    "type": "charge.updated"
+  }
+]

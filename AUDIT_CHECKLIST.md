@@ -41,14 +41,16 @@ yet. Part B items have a fixed severity per check, the same as in the report.
   grant select on public.orders to auditor;
   -- needed when the table has RLS enabled (it should, see A4); without it the role sees no rows
   create policy "auditor reads orders" on public.orders for select to auditor using (true);
-  -- after the audit:
+  -- after the audit (`drop owned by auditor` is refused on Supabase, so revoke explicitly):
   drop policy "auditor reads orders" on public.orders;
-  drop owned by auditor;
+  revoke select on public.orders from auditor;
+  revoke usage on schema public from auditor;
   drop role auditor;
   ```
 
   The connection string is passed in `AUDIT_LEDGER_URL`, never on the command line or in
-  chat. `reconciler audit` also enforces read-only on its own side: a read-only session, `BEGIN
+  chat. Through Supabase's Session Pooler the user name is `auditor.<project-ref>`; a plain
+  `auditor` is rejected with `no tenant identifier`. `reconciler audit` also enforces read-only on its own side: a read-only session, `BEGIN
   READ ONLY`, a 30 s statement timeout and a 100,000-row limit.
 - **Code:** read access to the repository, including Supabase Edge Functions and API routes.
 
@@ -459,7 +461,7 @@ For a client's own Supabase/Postgres database (nothing deployed, read-only role 
 
 ```bash
 export STRIPE_API_KEY=rk_live_...
-export AUDIT_LEDGER_URL='postgresql://auditor:<password>@<host>:5432/postgres?sslmode=require'
+export AUDIT_LEDGER_URL='postgresql://auditor.<project-ref>:<password>@<pooler-host>:5432/postgres?sslmode=require'
 reconciler audit --since 2026-11-01 --until 2026-12-01 --livemode \
     --mapping client-orders.toml --out-dir reports
 ```
@@ -673,6 +675,6 @@ At risk:       $1,036.10
 
 The checklist and the automated checks do not cover: subscriptions and Stripe Billing, Stripe
 Connect, payouts and balance reconciliation, tax, PCI DSS scope, or payments made without
-Checkout (custom PaymentIntent flows are reviewed in Part A only). Webhook payloads in this
-repository's tests are synthetic and built from Stripe's API reference; see the
-[README](README.md#tests).
+Checkout (custom PaymentIntent flows are reviewed in Part A only). Most webhook payloads in
+this repository's tests are synthetic and built from Stripe's API reference; a smaller set was
+recorded from a Stripe sandbox and anonymized. See the [README](README.md#tests).

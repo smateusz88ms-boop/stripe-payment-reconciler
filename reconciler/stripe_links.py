@@ -18,7 +18,8 @@ def payment_url(payment_intent_id: str, livemode: bool) -> str:
 
 
 def search_url(query: str, livemode: bool) -> str:
-    # Used only when there is no PaymentIntent. URL shape not yet verified on a real account.
+    # Used only when there is no PaymentIntent (e.g. a session that was never paid). The query
+    # survives the Dashboard's login redirect; checked on a sandbox, not in a signed-in browser.
     return f"{dashboard_base(livemode)}/search?{urlencode({'query': query})}"
 
 

@@ -32,6 +32,7 @@ Each row is backed by a named test.
 | Stripe API `2025-03-31.basil` moved `shipping_details` | both payload shapes parsed | `test_shipping_details_basil_api`, `test_shipping_details_legacy_api` |
 | Processing fails mid-way | full rollback, Stripe retry is processed (not swallowed) | `test_failed_processing_does_not_consume_event` |
 | Two first events for one order race | DB unique constraint + retry converge to one order | `test_concurrent_first_events_converge` |
+| Real Stripe delivery: `charge.dispute.created` before `checkout.session.completed` | final status `disputed`, never queued (recorded sandbox payloads) | `test_recorded_dispute_arrives_before_session`, `test_recorded_stripe_payloads_pg` |
 
 ## Architecture
 
@@ -115,7 +116,8 @@ table, without deploying anything. It only reads, and writes the same JSON and H
 
 ```bash
 export STRIPE_API_KEY=rk_live_...     # restricted key, read-only
-export AUDIT_LEDGER_URL='postgresql://auditor:<password>@<host>:5432/postgres?sslmode=require'
+# Supabase Session Pooler: the user name carries the project ref
+export AUDIT_LEDGER_URL='postgresql://auditor.<project-ref>:<password>@<pooler-host>:5432/postgres?sslmode=require'
 reconciler audit --since 2026-11-01 --until 2026-12-01 --livemode \
     --mapping examples/supabase-orders.toml --out-dir reports
 ```
@@ -148,11 +150,16 @@ create role auditor with login password '<long random password>';
 grant usage on schema public to auditor;
 grant select on public.orders to auditor;
 create policy "auditor reads orders" on public.orders for select to auditor using (true);
--- after the audit:
+-- after the audit (on Supabase, `drop owned by auditor` is refused: `postgres` is not a superuser):
 drop policy "auditor reads orders" on public.orders;
-drop owned by auditor;
+revoke select on public.orders from auditor;
+revoke usage on schema public from auditor;
 drop role auditor;
 ```
+
+Through Supabase's Session Pooler (`<region>.pooler.supabase.com:5432`) the role
+logs in as `auditor.<project-ref>`, the same way `postgres` becomes `postgres.<project-ref>` in
+the dashboard's pooler string. A plain `auditor` is rejected with `no tenant identifier`.
 
 ## n8n workflows
 
@@ -186,9 +193,38 @@ every HTTP call matches a FastAPI route, and alert wording matches the report.
 `reconciler audit` is tested against a Supabase-like table in its own schema: same findings as
 `reconcile` on the same data, writes refused, row limit, timeout, hostile identifiers and ids.
 
-Webhook payloads in the tests are synthetic: `tests/factories.py` builds them by hand following
-Stripe's API reference and signs them with Stripe's documented v1 scheme. They are not recordings
-from a Stripe account.
+Most webhook payloads in the tests are synthetic: `tests/factories.py` builds them by hand
+following Stripe's API reference and signs them with Stripe's documented v1 scheme.
+`tests/fixtures/recorded/` adds real payloads recorded from a Stripe sandbox and anonymized:
+three webhook sequences in the order Stripe delivered them (API version `2026-11-18.endive`) and
+one `GET /v1/checkout/sessions` page as `StripeReadClient` reads it (`2025-03-31.basil`).
+`tests/test_recorded_payloads.py` and `test_recorded_stripe_payloads_pg` replay them, re-signed.
+
+### Verified on live accounts
+
+Beyond the 310 automated tests (run against a local PostgreSQL 16), the tool was checked end to
+end on December 1, 2026:
+
+- **Stripe sandbox, real webhooks.** `uvicorn` + `stripe listen --forward-to` (Stripe CLI
+  1.55.17) with `stripe trigger checkout.session.completed` and `charge.refunded`, a session
+  paid with the dispute test card (`charge.dispute.created`), a session with shipping address
+  collection, partial and full refunds, and `stripe events resend`. Every delivery got `200`;
+  orders ended `paid`, `partially_refunded` → `refunded`, and `disputed` (the dispute arrived
+  before its session); the resent event was a no-op. Events came in the account's default API
+  version (`2026-11-18.endive`), not the `basil` version the API client pins, and parsed the same.
+- **Stripe API.** `StripeReadClient` listed the sandbox's sessions with the expanded latest
+  charge, on both `2025-03-31.basil` and `2026-11-18.endive`, with correct refunded amounts.
+- **Supabase.** `reconciler audit` against a real project (PostgreSQL 17) through the Session
+  Pooler with `sslmode=require` (TLS confirmed), using the role and policy SQL above on a test
+  table with RLS enabled. The pooler kept `default_transaction_read_only` and
+  `statement_timeout`; inserts were refused both by the read-only transaction and by the role's
+  grants; without the policy the role saw 0 rows and the CLI warned. Rows seeded against the
+  sandbox's payments produced all six finding types, with `dashboard.stripe.com/test/...` links.
+  The test table, policy and role were removed afterwards.
+
+Not verified: live-mode keys and payments, Supabase's direct (non-pooler) connection, the
+transaction pooler (port 6543), and Slack/SMTP delivery from the n8n workflows. Dashboard links
+were checked for shape and for surviving the login redirect, not opened in a signed-in browser.
 
 ## HTTP API
 

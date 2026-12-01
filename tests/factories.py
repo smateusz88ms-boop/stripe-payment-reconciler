@@ -1,18 +1,22 @@
-"""Builders for synthetic Stripe-shaped payloads.
+"""Builders for synthetic Stripe-shaped payloads, plus a loader for recorded ones.
 
-Field names and nesting follow Stripe's API reference (including the `2025-03-31.basil`
-move of `shipping_details` into `collected_information`). They are hand-built, not recorded
-from a Stripe account, so they cover the fields this project reads, not every field Stripe sends.
+The builders follow Stripe's API reference (including the `2025-03-31.basil` move of
+`shipping_details` into `collected_information`). They are hand-built and cover the fields this
+project reads, not every field Stripe sends. Real, anonymized payloads recorded from a Stripe
+sandbox live in `tests/fixtures/recorded/` (see the README there) and are loaded with
+`recorded()`.
 """
 
 from __future__ import annotations
 
 import itertools
 import json
+from pathlib import Path
 from typing import Any, Literal
 
 from reconciler.domain.signature import build_header
 
+RECORDED_DIR = Path(__file__).parent / "fixtures" / "recorded"
 SECRET = "whsec_test_primary"
 NOW = 1_764_547_200  # 2025-12-01T00:00:00Z
 _counter = itertools.count(1)
@@ -91,7 +95,7 @@ def dispute(
     livemode: bool = True,
 ) -> dict[str, Any]:
     return {
-        "id": "dp_test_001",
+        "id": "du_test_001",
         "object": "dispute",
         "livemode": livemode,
         "amount": 1295,
@@ -128,3 +132,8 @@ def signed(
 ) -> tuple[bytes, str]:
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     return body, build_header(secret, timestamp, body)
+
+
+def recorded(path: str) -> Any:
+    """A recorded payload, e.g. `recorded("2026-11-18.endive/dispute_before_session.json")`."""
+    return json.loads((RECORDED_DIR / path).read_text(encoding="utf-8"))

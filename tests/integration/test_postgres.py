@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 import uuid
 from collections import Counter
@@ -21,6 +22,7 @@ from reconciler.services.fulfillment import FulfillmentService
 from reconciler.services.reconciliation import ReconciliationService, TransactionLedgerSource
 from reconciler.services.webhooks import WebhookOutcome, WebhookService
 from tests import factories as f
+from tests.fakes import InMemoryTransactionFactory
 
 pytestmark = pytest.mark.integration
 
@@ -60,6 +62,29 @@ def test_replayed_event_is_idempotent_pg(pg: PostgresTransactionFactory) -> None
         WebhookOutcome.DUPLICATE,
     ]
     assert len(all_orders(pg)) == 1
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["session_without_shipping", "dispute_before_session", "refunds_after_shipping_session"],
+)
+def test_recorded_stripe_payloads_pg(
+    pg: PostgresTransactionFactory, pool: ConnectionPool, scenario: str
+) -> None:
+    """Real (anonymized) sandbox payloads give the same order in Postgres as in memory."""
+    events = f.recorded(f"2026-11-18.endive/{scenario}.json")
+    memory = InMemoryTransactionFactory()
+    in_memory = WebhookService(memory, [f.SECRET], clock=lambda: float(f.NOW))
+
+    svc = service(pg)
+    assert [deliver(svc, e) for e in events] == [deliver(in_memory, e) for e in events]
+
+    (stored,) = all_orders(pg)
+    (expected,) = memory.orders.values()
+    assert dataclasses.replace(stored, id=expected.id) == expected
+    with pool.connection() as conn:
+        rows = conn.execute("SELECT id, type FROM stripe_events ORDER BY id").fetchall()
+    assert [(r["id"], r["type"]) for r in rows] == sorted({(e["id"], e["type"]) for e in events})
 
 
 def test_concurrent_duplicate_deliveries_create_one_order(pg: PostgresTransactionFactory) -> None:
