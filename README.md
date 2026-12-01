@@ -12,6 +12,9 @@ Typical symptoms this prevents in Stripe + Supabase / Lovable / no-code stacks:
 - an order was refunded, but it still went out to the warehouse;
 - test purchases ended up in the fulfillment export.
 
+The full audit, including the code, Stripe and Supabase configuration checks this tool cannot
+see on its own, is in [AUDIT_CHECKLIST.md](AUDIT_CHECKLIST.md).
+
 ## Failure modes handled
 
 Each row is backed by a named test.
