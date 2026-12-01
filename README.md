@@ -1,6 +1,6 @@
 # Stripe Payment Reconciler
 
-![CI](https://github.com/OWNER/stripe-reconciler/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/smateusz88ms-boop/stripe-payment-reconciler/actions/workflows/ci.yml/badge.svg)
 
 **Proves that every Stripe payment has exactly one correct order, and that refunded,
 disputed or test-mode orders never reach your shipping queue.**
@@ -39,7 +39,7 @@ flowchart LR
     V -- no --> R400[400]
     V -- yes --> TX[(one DB transaction:<br/>claim event id + merge order facts)]
     TX --> Q[[fulfillment_queue view<br/>live, paid, not refunded, has address]]
-    Q --> N[n8n / warehouse]
+    Q --> N[fulfillment worker<br/>polls GET /fulfillment-queue]
     C[reconcile CLI / cron] -- read-only restricted key --> SA[Stripe API]
     C --> TX
     C --> REP[JSON + HTML report<br/>exit code 2 on findings]
@@ -84,11 +84,18 @@ reconciler reconcile --since 2026-11-01 --until 2026-12-01 --out-dir reports
 ## Tests
 
 ```bash
+ruff check .                             # lint
 pytest                                   # unit + API (in-memory adapter)
 TEST_DATABASE_URL=postgresql://reconciler:reconciler@localhost:5432/reconciler pytest -m integration
 ```
 
-CI runs the full suite against PostgreSQL 16 and fails if integration tests are skipped.
+CI runs `ruff check .` and the full suite against PostgreSQL 16, and fails if integration tests
+are skipped. `tests/test_readme.py` fails if a test named in the failure-mode table above is
+renamed or removed.
+
+Webhook payloads in the tests are synthetic: `tests/factories.py` builds them by hand following
+Stripe's API reference and signs them with Stripe's documented v1 scheme. They are not recordings
+from a Stripe account.
 
 ## HTTP API
 

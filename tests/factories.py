@@ -1,7 +1,8 @@
-"""Builders for Stripe-shaped payloads (field names and nesting follow the Stripe API).
+"""Builders for synthetic Stripe-shaped payloads.
 
-Replace or complement with payloads recorded via `stripe trigger` + `stripe events resend`
-in tests/fixtures/recorded/ for byte-exact coverage of a given API version.
+Field names and nesting follow Stripe's API reference (including the `2025-03-31.basil`
+move of `shipping_details` into `collected_information`). They are hand-built, not recorded
+from a Stripe account, so they cover the fields this project reads, not every field Stripe sends.
 """
 
 from __future__ import annotations
