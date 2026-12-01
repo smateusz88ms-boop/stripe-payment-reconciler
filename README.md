@@ -81,6 +81,23 @@ stripe trigger checkout.session.completed
 reconciler reconcile --since 2026-11-01 --until 2026-12-01 --out-dir reports
 ```
 
+## Reconciliation report
+
+`reconcile` writes a JSON file and a self-contained HTML report (no external assets, prints to a
+US Letter PDF). Each finding has a severity, an amount at risk and a plain-English recommended
+action:
+
+| Severity | Findings | Amount at risk |
+|---|---|---|
+| Critical | refunded or unpaid order still queued for shipping | order value |
+| High | paid in Stripe with no order; one payment with several orders | amount paid; one payment per extra order |
+| Medium | order total differs from the Stripe charge | the difference |
+| Low | order marked paid with no Stripe payment | order value |
+
+Amounts at risk are totalled per currency and never added across currencies. Links open the
+payment in the Stripe Dashboard, under `/test/` for test-mode reports. Set `REPORT_BUSINESS_NAME`
+to put the store's name on the report.
+
 ## Tests
 
 ```bash

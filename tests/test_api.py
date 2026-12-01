@@ -33,6 +33,7 @@ def settings(admin_token: str | None = TOKEN) -> Settings:
         stripe_api_version="2025-03-31.basil",
         admin_api_token=admin_token,
         reconcile_livemode=True,
+        report_business_name="Driftwood Supply Co.",
     )
 
 
@@ -52,7 +53,9 @@ def store() -> InMemoryTransactionFactory:
 
 @pytest.fixture
 def client(store: InMemoryTransactionFactory) -> Iterator[TestClient]:
-    payments = [StripePayment("cs_lost", "pi_lost", True, int(time.time()) - 60, 1295, 0, True)]
+    payments = [
+        StripePayment("cs_lost", "pi_lost", True, int(time.time()) - 60, 1295, 0, True, "usd")
+    ]
     app = create_app(
         settings(),
         transaction_factory=store,
@@ -161,8 +164,16 @@ def test_reconciliation_json_and_html(client: TestClient) -> None:
     }
     data = client.get("/reconciliation", params=params, headers=AUTH).json()
     assert data["counts"] == {"missing_order": 1}
+    assert data["severity_counts"]["high"] == 1
+    assert data["at_risk_total"] == {"usd": 1295}
+    assert data["business_name"] == "Driftwood Supply Co."
+    assert data["findings"][0]["dashboard_url"] == "https://dashboard.stripe.com/payments/pi_lost"
     html = client.get("/reconciliation", params={**params, "format": "html"}, headers=AUTH)
     assert html.status_code == 200
+    assert html.headers["content-type"].startswith("text/html")
     assert "cs_lost" in html.text
+    assert "<h1>Driftwood Supply Co.</h1>" in html.text
+    assert "Customer paid, but no order was created" in html.text
+    assert "$12.95" in html.text
     bad = client.get("/reconciliation", params={"since": "yesterday", "until": "now"}, headers=AUTH)
     assert bad.status_code == 422

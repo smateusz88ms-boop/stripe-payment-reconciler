@@ -117,7 +117,11 @@ def create_app(
         )
         app.state.fulfillment = FulfillmentService(factory)
         app.state.reconciliation = (
-            ReconciliationService(factory, source) if source is not None else None
+            ReconciliationService(
+                factory, source, business_name=resolved_settings.report_business_name
+            )
+            if source is not None
+            else None
         )
         try:
             yield

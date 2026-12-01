@@ -49,7 +49,11 @@ def _cmd_reconcile(settings: Settings, args: argparse.Namespace) -> int:
     client = StripeReadClient(settings.stripe_api_key, settings.stripe_api_version)
     pool = create_pool(settings.database_url, max_size=2)
     try:
-        service = ReconciliationService(PostgresTransactionFactory(pool), client.payments)
+        service = ReconciliationService(
+            PostgresTransactionFactory(pool),
+            client.payments,
+            business_name=settings.report_business_name,
+        )
         livemode = args.livemode or settings.reconcile_livemode
         report = service.run(args.since, args.until, livemode)
     finally:
@@ -66,6 +70,7 @@ def _cmd_reconcile(settings: Settings, args: argparse.Namespace) -> int:
     print(f"Payments checked: {report.stripe_payments_checked}")
     print(f"Orders checked:   {report.ledger_orders_checked}")
     print(f"Findings:         {len(report.findings)} {report.counts()}")
+    print(f"At risk:          {report.at_risk_total() or 'nothing'}")
     print(f"Report:           {json_path}  {html_path}")
     return EXIT_OK if report.ok else EXIT_FINDINGS
 

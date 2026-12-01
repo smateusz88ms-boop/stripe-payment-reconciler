@@ -2,61 +2,799 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Payment reconciliation report</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Payment Audit{% if not report.livemode %} (Test){% endif %} · {{ report.business_name or window(report.window_start, report.window_end) }}</title>
 <style>
-  body { font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; margin: 2rem auto; max-width: 960px; padding: 0 1rem; color: #1a1a1a; }
-  h1 { font-size: 1.5rem; margin-bottom: .25rem; }
-  .meta { color: #555; margin-bottom: 1.5rem; }
-  .status { display: inline-block; padding: .25rem .75rem; border-radius: 999px; font-weight: 600; }
-  .ok { background: #e6f4ea; color: #1e6b34; }
-  .bad { background: #fdecea; color: #a3261b; }
-  table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-  th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
-  th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: #666; }
-  code { font-size: .85rem; word-break: break-all; }
+/* Layout: navy masthead carrying the verdict, KPI tiles lifting over its lower edge,
+   then one centered column of white cards on a cool off-white page. Single light theme,
+   chosen on purpose: this report is printed to PDF and mailed to clients. */
+:root {
+  --page: #f3f5f9;
+  --card: #ffffff;
+  --well: #f6f8fb;
+  --line: #e2e7ef;
+  --line-strong: #cdd5e1;
+  --ink: #0e1a2f;
+  --ink-2: #39465b;
+  --muted: #637087;
+  --faint: #8f9aae;
+
+  --navy: #0b1830;
+  --navy-2: #13274a;
+  --navy-glow: #1f3a6b;
+  --on-navy: #f4f7fc;
+  --on-navy-muted: #a5b2c8;
+  --navy-line: rgba(255, 255, 255, 0.12);
+  --navy-fill: rgba(255, 255, 255, 0.05);
+
+  --link: #2350c2;
+  --action-bg: #f5f8ff;
+  --action-line: #dbe4fa;
+
+  --crit: #ac1f2d;  --crit-bg: #fdedef; --crit-line: #f4c9ce; --crit-solid: #d43a4a;
+  --high: #8a4a02;  --high-bg: #fff4e3; --high-line: #f3d6a3; --high-solid: #e3901f;
+  --med:  #3a3eb3;  --med-bg:  #eef0fe; --med-line:  #d3d7fa; --med-solid:  #6067e0;
+  --low:  #4a5568;  --low-bg:  #f0f2f5; --low-line:  #dbe0e7; --low-solid:  #a3adbd;
+  --ok:   #1a6a46;  --ok-bg:   #e7f5ed; --ok-line:   #c2e3d0; --ok-solid:   #2f9d6a;
+  --test: #7f4300;  --test-bg: #fff2d8; --test-line: #f1cb84; --test-stripe: rgba(227, 144, 31, 0.09);
+
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  --r-card: 14px;
+  --r-inner: 10px;
+  --shadow: 0 1px 2px rgba(14, 26, 47, 0.04), 0 6px 20px -8px rgba(14, 26, 47, 0.12);
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px/1.55 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p, dl, dd, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+.num { font-variant-numeric: tabular-nums; }
+
+.wrap {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+@media (min-width: 768px) {
+  .wrap {
+    padding-left: max(32px, env(safe-area-inset-left, 0px));
+    padding-right: max(32px, env(safe-area-inset-right, 0px));
+  }
+}
+
+.ic {
+  width: 16px; height: 16px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+
+/* Severity scopes: every severity-colored element reads these four variables. */
+.sev-crit { --c: var(--crit); --bg: var(--crit-bg); --ln: var(--crit-line); --solid: var(--crit-solid); }
+.sev-high { --c: var(--high); --bg: var(--high-bg); --ln: var(--high-line); --solid: var(--high-solid); }
+.sev-med  { --c: var(--med);  --bg: var(--med-bg);  --ln: var(--med-line);  --solid: var(--med-solid); }
+.sev-low  { --c: var(--low);  --bg: var(--low-bg);  --ln: var(--low-line);  --solid: var(--low-solid); }
+.sev-ok   { --c: var(--ok);   --bg: var(--ok-bg);   --ln: var(--ok-line);   --solid: var(--ok-solid); }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px 3px 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 650; line-height: 1.4; white-space: nowrap;
+  color: var(--c); background: var(--bg); border: 1px solid var(--ln);
+}
+.badge .ic { width: 13px; height: 13px; }
+
+/* ---------- Test mode banner ---------- */
+.testbar {
+  color: var(--test);
+  background-color: var(--test-bg);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 14px, var(--test-stripe) 14px 28px);
+  border-bottom: 1px solid var(--test-line);
+}
+.testbar .wrap { display: flex; gap: 12px; align-items: flex-start; padding-block: 12px; }
+.testbar .ic { width: 20px; height: 20px; margin-top: 1px; }
+.testbar p { font-size: 14px; line-height: 1.5; }
+.testbar strong { font-weight: 700; }
+
+/* ---------- Masthead ---------- */
+.hero {
+  color: var(--on-navy);
+  background:
+    radial-gradient(900px 360px at 88% -20%, var(--navy-glow) 0%, transparent 65%),
+    linear-gradient(180deg, var(--navy-2) 0%, var(--navy) 100%);
+  padding-block: 20px 104px;
+}
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 650; font-size: 14px; letter-spacing: 0.01em; }
+.brand-mark {
+  width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #3d6ef0, #2a49b8);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.brand-mark .ic { width: 17px; height: 17px; color: #fff; stroke-width: 2.2; }
+.report-id { font: 12px/1.4 var(--mono); color: var(--on-navy-muted); }
+
+.hero-main {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
+  gap: 28px 40px; align-items: end; margin-top: 40px;
+}
+.eyebrow { font-size: 12px; font-weight: 650; letter-spacing: 0.09em; text-transform: uppercase; color: var(--on-navy-muted); }
+.hero h1 {
+  margin-top: 8px; font-size: clamp(28px, 4.2vw, 40px); line-height: 1.12;
+  font-weight: 700; letter-spacing: -0.022em; text-wrap: balance;
+}
+.meta { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 18px; font-size: 13.5px; color: var(--on-navy-muted); }
+.meta li { display: inline-flex; align-items: center; gap: 7px; }
+.meta .ic { width: 15px; height: 15px; opacity: 0.85; }
+.mode {
+  padding: 2px 10px 2px 8px; border-radius: 999px; font-weight: 650; font-size: 12.5px;
+}
+.mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.mode-live { color: #8fe2bb; background: rgba(47, 157, 106, 0.16); border: 1px solid rgba(143, 226, 187, 0.32); }
+.mode-test { color: #ffd08a; background: rgba(227, 144, 31, 0.16); border: 1px solid rgba(255, 208, 138, 0.35); }
+
+.verdict {
+  background: var(--navy-fill); border: 1px solid var(--navy-line);
+  border-radius: var(--r-card); padding: 18px 20px;
+}
+.verdict-pill {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 12px 5px 9px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; color: var(--c); background: var(--bg);
+}
+.verdict-pill .ic { width: 15px; height: 15px; }
+.verdict p { margin-top: 12px; font-size: 15px; line-height: 1.5; color: var(--on-navy); }
+.verdict a { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 13.5px; font-weight: 600; color: #a9c1ff; text-decoration: none; }
+.verdict a:hover { text-decoration: underline; }
+
+/* ---------- KPI row ---------- */
+.kpis {
+  position: relative; margin-top: -68px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;
+}
+.kpi {
+  min-width: 0; display: flex; flex-direction: column; gap: 6px;
+  padding: 18px 20px; background: var(--card);
+  border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow);
+}
+.kpi-label {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 11.5px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted);
+}
+.kpi-label .ic { width: 15px; height: 15px; }
+.kpi-value { font-size: 31px; line-height: 1.15; font-weight: 700; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
+.kpi-value.is-multi { font-size: 22px; }
+.kpi-value small { font-size: 0.6em; font-weight: 650; letter-spacing: 0; margin-left: 1px; color: var(--muted); }
+.kpi-sub { font-size: 13px; color: var(--muted); }
+.kpi-sub strong { color: var(--ink-2); font-weight: 650; }
+.meter { height: 6px; border-radius: 999px; background: var(--crit-bg); overflow: hidden; margin-top: auto; }
+.meter span { display: block; height: 100%; border-radius: inherit; background: var(--ok-solid); }
+.sev-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.sev-counts .badge { padding: 1px 8px; font-size: 11.5px; }
+
+.kpi-risk {
+  background: linear-gradient(160deg, var(--navy-2), var(--navy));
+  border-color: var(--navy); color: var(--on-navy);
+}
+.kpi-risk .kpi-label, .kpi-risk .kpi-sub { color: var(--on-navy-muted); }
+.kpi-risk .kpi-sub strong { color: var(--on-navy); }
+.kpi-risk .kpi-value { color: #fff; }
+.risk-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--crit-solid); box-shadow: 0 0 0 3px rgba(212, 58, 74, 0.25); }
+.risk-dot.is-ok { background: var(--ok-solid); box-shadow: 0 0 0 3px rgba(47, 157, 106, 0.28); }
+
+/* ---------- Cards and section headings ---------- */
+main { padding-bottom: 56px; }
+.card {
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--r-card); box-shadow: var(--shadow);
+}
+.panel { margin-top: 20px; padding: 22px 24px; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 24px; flex-wrap: wrap; }
+.panel-head h2, .section-head h2 { font-size: 17px; font-weight: 680; letter-spacing: -0.01em; }
+.panel-head p { font-size: 13.5px; color: var(--muted); }
+
+/* Distribution bar: each segment's flex-grow is its transaction count, so widths are to scale.
+   Non-zero segments get a 4px floor so a single issue never disappears. */
+.stack {
+  display: flex; gap: 2px; height: 14px; margin-top: 18px;
+  border-radius: 999px; overflow: hidden; background: var(--card);
+}
+.stack.is-empty { background: var(--line); }
+.seg { min-width: 4px; flex-basis: 0; background: var(--solid); }
+.legend {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 20px;
+  margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line);
+}
+.lg { min-width: 0; display: grid; gap: 2px; }
+.lg-name { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.lg-name::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--solid); flex: none; }
+.lg-count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lg-amt { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.lg-amt.is-zero { color: var(--faint); font-weight: 500; }
+
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin-top: 40px; }
+.section-head p { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+.jump { display: flex; flex-wrap: wrap; gap: 8px; }
+.jump a { text-decoration: none; }
+.jump a:hover .badge { border-color: var(--solid); }
+
+/* ---------- Severity groups ---------- */
+.group { display: flex; flex-direction: column; gap: 12px; margin-top: 26px; scroll-margin-top: 16px; }
+.group-head {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--line-strong);
+}
+.group-head h3 { font-size: 15.5px; font-weight: 680; }
+.group-meta { margin-left: auto; font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.group-meta strong { color: var(--ink); font-weight: 680; }
+.group-note { flex-basis: 100%; font-size: 13.5px; color: var(--muted); }
+
+/* ---------- Finding card ---------- */
+.finding { display: grid; gap: 16px; padding: 20px 22px; break-inside: avoid; }
+.finding-top { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px 16px; align-items: start; }
+.f-icon {
+  width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
+  color: var(--c); background: var(--bg); border: 1px solid var(--ln);
+}
+.f-icon .ic { width: 20px; height: 20px; }
+.finding h4 { font-size: 16.5px; line-height: 1.35; font-weight: 680; letter-spacing: -0.01em; text-wrap: balance; }
+.finding-head p { margin-top: 4px; font-size: 14.5px; color: var(--ink-2); max-width: 68ch; }
+.risk { text-align: right; display: grid; gap: 1px; }
+.risk-label { font-size: 11px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.risk-amt { font-size: 23px; font-weight: 720; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--c); }
+.risk-basis { font-size: 12.5px; color: var(--muted); }
+
+.facts {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 20px;
+  padding: 14px 16px; background: var(--well); border: 1px solid var(--line); border-radius: var(--r-inner);
+}
+.facts dt, .refs dt { font-size: 11.5px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.facts dd { margin-top: 3px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.facts dd .delta { color: var(--c); }
+.facts dd .muted { color: var(--muted); font-weight: 500; }
+
+.refs { display: grid; gap: 8px; }
+.refs > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 16px; align-items: center; }
+.refs dd { min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.refs .none { font-size: 13.5px; color: var(--muted); }
+.id {
+  display: inline-block; max-width: 100%; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+  font: 12.5px/1.65 var(--mono); color: var(--ink-2);
+  padding: 1px 8px; border-radius: 6px; background: var(--well); border: 1px solid var(--line);
+}
+
+.action {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px 20px;
+  padding: 14px 16px; background: var(--action-bg); border: 1px solid var(--action-line); border-radius: var(--r-inner);
+}
+.action-label {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--link);
+}
+.action-label .ic { width: 14px; height: 14px; }
+.action-body p + p { margin-top: 4px; font-size: 14.5px; color: var(--ink); max-width: 72ch; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none;
+  padding: 9px 14px; border-radius: 8px; white-space: nowrap;
+  font-size: 13.5px; font-weight: 650; text-decoration: none;
+  color: var(--ink); background: var(--card); border: 1px solid var(--line-strong);
+  box-shadow: 0 1px 1px rgba(14, 26, 47, 0.05);
+}
+.btn .ic { width: 14px; height: 14px; color: var(--muted); }
+.btn:hover { border-color: var(--link); color: var(--link); }
+.btn:hover .ic { color: var(--link); }
+
+/* ---------- Checks performed ---------- */
+.checks { margin-top: 14px; }
+.check {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) 92px 108px; gap: 4px 16px; align-items: center;
+  padding-block: 13px; border-top: 1px solid var(--line);
+}
+.check:first-child { border-top: 0; padding-top: 4px; }
+.check .f-icon { width: 34px; height: 34px; border-radius: 9px; }
+.check .f-icon .ic { width: 17px; height: 17px; }
+.check-name { font-size: 14.5px; font-weight: 620; }
+.check-desc { font-size: 13px; color: var(--muted); }
+.check .badge { justify-self: start; }
+.result { justify-self: end; }
+
+/* ---------- All-clear state ---------- */
+.clear { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 18px; align-items: start; padding: 24px; margin-top: 20px; }
+.clear-icon {
+  width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center;
+  color: var(--ok); background: var(--ok-bg); border: 1px solid var(--ok-line);
+}
+.clear-icon .ic { width: 28px; height: 28px; }
+.clear h2 { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+.clear p { margin-top: 6px; font-size: 14.5px; color: var(--ink-2); max-width: 70ch; }
+.clear .btn { margin-top: 14px; }
+
+/* ---------- Footer notes ---------- */
+.notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line-strong); }
+.notes h2 { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
+.notes p, .notes li { font-size: 13.5px; color: var(--muted); }
+.notes p { margin-top: 8px; }
+.notes ul { margin-top: 8px; display: grid; gap: 6px; }
+.notes li strong { color: var(--ink-2); font-weight: 620; }
+.colophon {
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px;
+  margin-top: 28px; font-size: 12.5px; color: var(--faint);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+  .hero-main { grid-template-columns: minmax(0, 1fr); margin-top: 28px; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .legend { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  body { font-size: 14.5px; }
+  .hero { padding-block: 16px 88px; }
+  .kpis { gap: 10px; }
+  .kpi { padding: 15px 16px; }
+  .kpi-value { font-size: 26px; }
+  .kpi-risk { order: -1; grid-column: 1 / -1; }
+  .kpi-checked { grid-column: 1 / -1; }
+  .panel { padding: 18px 16px; }
+  .legend { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 6px; }
+  .lg {
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name amt" "count amt";
+    padding-block: 9px; border-bottom: 1px solid var(--line);
+  }
+  .lg:last-child { border-bottom: 0; }
+  .lg-name { grid-area: name; }
+  .lg-count { grid-area: count; }
+  .lg-amt { grid-area: amt; align-self: center; }
+  .group-meta { margin-left: 0; flex-basis: 100%; }
+  .finding { padding: 16px; gap: 14px; }
+  .finding-top { grid-template-columns: 36px minmax(0, 1fr); gap: 12px; }
+  .f-icon { width: 36px; height: 36px; }
+  .risk {
+    grid-column: 1 / -1; text-align: left;
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+    padding-top: 12px; border-top: 1px dashed var(--line-strong);
+  }
+  .risk-amt { font-size: 21px; }
+  .facts { padding: 12px 14px; gap: 12px 16px; }
+  .refs > div { grid-template-columns: minmax(0, 1fr); }
+  .action { flex-direction: column; align-items: stretch; }
+  .check { grid-template-columns: 34px minmax(0, 1fr) auto; }
+  .check .badge-sev { display: none; }
+  .clear { grid-template-columns: minmax(0, 1fr); padding: 20px 16px; }
+  .notes { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+/* ---------- Print / PDF export (US Letter) ---------- */
+@page { size: letter; margin: 0.45in; }
+@media print {
+  body { background: #fff; font-size: 12.5px; }
+  .hero, .testbar, .kpi-risk, .badge, .verdict-pill, .f-icon, .seg, .meter span, .risk-dot, .facts, .action, .id {
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .wrap { max-width: none; padding-left: 0; padding-right: 0; }
+  .hero { padding: 18px 22px 22px; border-radius: 12px; }
+  .hero-main { grid-template-columns: minmax(0, 1fr) 300px; margin-top: 18px; }
+  .kpis { margin-top: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpi-risk { order: 0; grid-column: auto; }
+  .kpi-checked { grid-column: auto; }
+  .card, .kpi { box-shadow: none; }
+  .jump, .verdict a, .btn .ic { display: none; }
+  .group-head, .panel, .clear { break-inside: avoid; }
+  .group-head { break-after: avoid; }
+  .id { white-space: normal; overflow: visible; word-break: break-all; }
+  .btn { border: 0; padding: 0; box-shadow: none; color: var(--link); background: none; font-weight: 600; }
+  .action { flex-direction: row; }
+}
 </style>
 </head>
 <body>
-<h1>Payment reconciliation report</h1>
-<p class="meta">
-  {{ "Live" if report.livemode else "Test" }} mode ·
-  window {{ report.window_start }} → {{ report.window_end }} ·
-  generated {{ report.generated_at }}
-</p>
-<p>
-  {% if report.ok %}
-    <span class="status ok">All payments match</span>
-  {% else %}
-    <span class="status bad">{{ report.findings | length }} issue(s) found</span>
-  {% endif %}
-  &nbsp;{{ report.stripe_payments_checked }} Stripe payments vs {{ report.ledger_orders_checked }} orders checked
-</p>
-{% if report.counts %}
-<table>
-  <thead><tr><th>Issue</th><th>Count</th></tr></thead>
-  <tbody>
-  {% for kind, count in report.counts.items() %}
-    <tr><td>{{ kind }}</td><td>{{ count }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% endif %}
-{% if report.findings %}
-<table>
-  <thead><tr><th>Issue</th><th>Checkout session</th><th>Payment intent</th><th>Orders</th><th>Detail</th></tr></thead>
-  <tbody>
-  {% for f in report.findings %}
-    <tr>
-      <td>{{ f.kind }}</td>
-      <td><code>{{ f.checkout_session_id or "—" }}</code></td>
-      <td><code>{{ f.payment_intent_id or "—" }}</code></td>
-      <td><code>{{ f.order_ids | join(", ") or "—" }}</code></td>
-      <td>{{ f.detail }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% endif %}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M4 9a8 8 0 0 1 14.5-3.5"/><path d="M19 2.5v3.5h-3.5"/><path d="M20 15a8 8 0 0 1-14.5 3.5"/><path d="M5 21.5V18h3.5"/><path d="M9 12l2 2 4-4"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-crit" viewBox="0 0 24 24"><path d="M8.2 2.5h7.6l5.7 5.7v7.6l-5.7 5.7H8.2l-5.7-5.7V8.2z"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/></symbol>
+    <symbol id="i-high" viewBox="0 0 24 24"><path d="M10.3 3.9L2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.5"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-med" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><path d="M12 7.5h.01"/></symbol>
+    <symbol id="i-low" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6.2c0 4.7-3.3 8.4-8 9.8-4.7-1.4-8-5.1-8-9.8V5.5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5L4.5 13.5H12l-1 8 8.5-11H12z"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 7.5l-9-5-9 5v9l9 5 9-5z"/><path d="M3 7.5l9 5 9-5"/><path d="M12 12.5v9"/></symbol>
+    <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5.5 2.5h13v19l-3.2-2-3.3 2-3.3-2-3.2 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-neq" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/><path d="M15.5 4.5l-7 15"/></symbol>
+    <symbol id="i-unlink" viewBox="0 0 24 24"><path d="M9.5 17H7a5 5 0 0 1 0-10h2.5"/><path d="M14.5 7H17a5 5 0 0 1 4 8"/><path d="M8 12h3"/><path d="M3 3l18 18"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21.5V4"/><path d="M5 4h11l-2 4 2 4H5"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 2.5h6"/><path d="M10 2.5v6L4.5 18.5A2 2 0 0 0 6.3 21.5h11.4a2 2 0 0 0 1.8-3L14 8.5v-6"/><path d="M7 15h10"/></symbol>
+  </defs>
+</svg>
+{#- Copy lives here, per severity and per kind. The domain supplies facts only. -#}
+{%- set SEV = {
+  "critical": {"cls": "sev-crit", "label": "Critical", "icon": "crit", "anchor": "critical",
+               "title": "Could ship without payment",
+               "note": "Fix today, before your next shipping batch goes out."},
+  "high":     {"cls": "sev-high", "label": "High", "icon": "high", "anchor": "high",
+               "title": "Customers paid, orders are wrong",
+               "note": "Fix within 24 hours. These lead to refund requests and chargebacks."},
+  "medium":   {"cls": "sev-med", "label": "Medium", "icon": "med", "anchor": "medium",
+               "title": "Amounts don't match",
+               "note": "Fix this week. The money arrived, but your records show the wrong total."},
+  "low":      {"cls": "sev-low", "label": "Low", "icon": "low", "anchor": "low",
+               "title": "Needs a second look",
+               "note": "Confirm before shipping. This can be legitimate, but it is often a bug."},
+} -%}
+{%- set KIND = {
+  "refunded_in_queue": {
+    "icon": "box", "title": "Refunded order is still waiting to ship", "basis": "Full order value",
+    "check": "Refunded orders waiting to ship",
+    "check_desc": "Fully refunded in Stripe, still in your shipping queue",
+    "explain": "Stripe shows this payment was fully refunded, but your store still has the order in the shipping queue. If it ships, you lose both the product and the money.",
+    "action": "Pull this order from the shipping queue today. If it already shipped, contact the customer about a return. Then mark the order as refunded in your store so it can't be queued again."},
+  "unpaid_in_queue": {
+    "icon": "ban", "title": "Unpaid order is queued for shipping", "basis": "Full order value",
+    "check": "Unpaid orders waiting to ship",
+    "check_desc": "Checkout not paid in Stripe, order queued anyway",
+    "explain": "The customer never completed payment, so Stripe collected nothing. Your store queued the order for shipping anyway.",
+    "action": "Put this order on hold and don't ship it. If the customer still wants it, send them a new payment link from Stripe and release the order only after the payment succeeds."},
+  "missing_order": {
+    "icon": "receipt", "title": "Customer paid, but no order was created", "basis": "Amount paid",
+    "check": "Paid but no order",
+    "check_desc": "Stripe collected money, your store has no order",
+    "explain": "Stripe collected the payment, but there is no matching order in your store, so nothing will ship. The customer is likely to ask for a refund or open a dispute.",
+    "action": "Create the order by hand using the customer and shipping details shown in Stripe, then email the customer to confirm. If you can't fulfill it, refund the payment. Ask your developer to check webhook delivery logs around the payment date, since a failed webhook is the usual cause."},
+  "duplicate_order": {
+    "icon": "copy", "title": "One payment created more than one order", "basis": "Value of the extra orders",
+    "check": "Duplicate orders",
+    "check_desc": "More than one order for a single payment",
+    "explain": "Stripe charged the customer once, but your store has several orders for that payment. The customer could receive more than one shipment while you are paid for only one.",
+    "action": "Keep the original order and cancel the extra ones before they ship. Duplicates usually mean the same Stripe notification was processed more than once, so ask your developer to make order creation safe to repeat."},
+  "amount_mismatch": {
+    "icon": "neq", "title": "Order total doesn't match the Stripe charge", "basis": "Difference",
+    "check": "Order totals match Stripe",
+    "check_desc": "Amount in your store equals the amount Stripe charged",
+    "explain": "Your store recorded a different total than Stripe actually charged. Revenue reports and any future refund will use the wrong amount.",
+    "action": "Update the order total to the amount Stripe charged. Then ask your developer to save the final amount from Stripe on every order, after discounts, tax and shipping."},
+  "orphan_order": {
+    "icon": "unlink", "title": "Order marked as paid, but Stripe has no payment", "basis": "Order value",
+    "check": "Paid orders without a Stripe payment",
+    "check_desc": "Marked paid in your store, no completed payment in Stripe",
+    "explain": "Your store shows this order as paid, but Stripe has no completed payment that matches it.",
+    "action": "Confirm how this order was paid before shipping it. If it was paid outside Stripe (invoice, cash, or a free replacement), note that in your store. If not, mark it unpaid. Orders like this are often created on the checkout success page instead of from Stripe's payment confirmation."},
+} -%}
+{%- macro icon(name) %}<svg class="ic"><use href="#i-{{ name }}"/></svg>{% endmacro -%}
+{%- macro id_chip(value) %}<code class="id" title="{{ value }}">{{ value }}</code>{% endmacro -%}
+{%- set r = report -%}
+{%- set n_findings = r.findings | length -%}
+{#- Severities with at least one finding, worst first (severity_counts is ordered). -#}
+{%- set present = r.severity_counts.items() | selectattr("1") | map(attribute="0") | list -%}
+{%- set worst = present[0] if present else none -%}
+{%- set risk_lines = r.at_risk_total | totals -%}
+{%- set currencies = r.at_risk_total.keys() | list -%}
+{%- set window_text = window(r.window_start, r.window_end) -%}
+{%- set extra_tx = r.transactions_checked - r.stripe_payments_checked -%}
+{%- set total_affected = r.affected_by_severity.values() | sum -%}
+{%- if not r.livemode %}
+<div class="testbar" role="note">
+  <div class="wrap">
+    {{ icon("flask") }}
+    <p><strong>Test mode.</strong> This report was run on Stripe test data. No real money moved, and the results don't reflect live customer payments. Run the audit with your live Stripe key to check real orders.</p>
+  </div>
+</div>
+{%- endif %}
+
+<header class="hero">
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand"><span class="brand-mark">{{ icon("logo") }}</span>Payment Reconciler</div>
+      <div class="report-id">Report {{ r.report_id }}</div>
+    </div>
+    <div class="hero-main">
+      <div>
+        <p class="eyebrow">Payment reconciliation audit</p>
+        <h1>{{ r.business_name or "Stripe payments vs. store orders" }}</h1>
+        <ul class="meta">
+          <li>{{ icon("calendar") }}{{ window_text }}</li>
+          {%- if r.livemode %}
+          <li class="mode mode-live">Live mode</li>
+          {%- else %}
+          <li class="mode mode-test">Test mode</li>
+          {%- endif %}
+          <li>{{ icon("clock") }}Generated {{ r.generated_at | timestamp }}</li>
+        </ul>
+      </div>
+      {%- if r.ok %}
+      <div class="verdict sev-ok">
+        <span class="verdict-pill">{{ icon("check") }}All reconciled</span>
+        {%- if r.transactions_checked %}
+        <p>Every Stripe payment in this window matches exactly one order in your store, with the same amount. Nothing unpaid or refunded is waiting to ship.</p>
+        {%- else %}
+        <p>There were no Stripe payments or paid orders to compare in this window.</p>
+        {%- endif %}
+      </div>
+      {%- else %}
+      {%- set crit = r.severity_counts.critical %}
+      <div class="verdict {{ SEV[worst].cls }}">
+        <span class="verdict-pill">{{ icon(SEV[worst].icon) }}{{ "Action needed" if worst in ("critical", "high") else "Review recommended" }}</span>
+        <p>We found {{ n_findings | plural("issue") }}
+          {%- if r.at_risk_total %} putting {{ risk_lines | join(" and ") }} at risk{% endif %}.
+          {%- if crit == 1 and n_findings == 1 %} It is critical: an order that could ship even though you were not paid for it.
+          {%- elif crit == 1 %} One is critical: an order that could ship even though you were not paid for it.
+          {%- elif crit > 1 %} {{ crit | spell }} are critical: orders that could ship even though you were not paid for them.
+          {%- endif %}</p>
+        {%- if crit %}
+        <a href="#critical">Review critical issues first{{ icon("arrow") }}</a>
+        {%- else %}
+        <a href="#{{ SEV[worst].anchor }}">Review issues{{ icon("arrow") }}</a>
+        {%- endif %}
+      </div>
+      {%- endif %}
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="kpis" aria-label="Summary">
+    <div class="kpi">
+      <div class="kpi-label">{{ icon("pulse") }}Payment health</div>
+      <div class="kpi-value">{{ r.health_percent | percent }}{% if r.health_percent is not none %}<small>%</small>{% endif %}</div>
+      {%- if r.transactions_checked %}
+      <div class="kpi-sub"><strong>{{ r.reconciled_transactions }} of {{ r.transactions_checked }}</strong> transactions reconciled</div>
+      {%- else %}
+      <div class="kpi-sub">No transactions in this window</div>
+      {%- endif %}
+      <div class="meter" aria-hidden="true"><span style="width:{{ r.health_percent if r.health_percent is not none else 0 }}%"></span></div>
+    </div>
+    <div class="kpi kpi-checked">
+      <div class="kpi-label">{{ icon("layers") }}Checked</div>
+      <div class="kpi-value">{{ r.stripe_payments_checked }}</div>
+      <div class="kpi-sub">Stripe {{ "payment" if r.stripe_payments_checked == 1 else "payments" }} matched against <strong>{{ r.ledger_orders_checked | plural("store order") }}</strong></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">{{ icon("flag") }}Issues found</div>
+      <div class="kpi-value">{{ n_findings }}</div>
+      <div class="sev-counts">
+        {%- for key in present %}
+        <span class="badge {{ SEV[key].cls }}">{{ r.severity_counts[key] }} {{ SEV[key].label }}</span>
+        {%- else %}
+        <span class="badge sev-ok">{{ icon("check") }}No action needed</span>
+        {%- endfor %}
+      </div>
+    </div>
+    <div class="kpi kpi-risk">
+      <div class="kpi-label"><span class="risk-dot{% if not r.at_risk_total %} is-ok{% endif %}"></span>Total at risk</div>
+      {%- for line in risk_lines %}
+      <div class="kpi-value{% if risk_lines | length > 1 %} is-multi{% endif %}">{{ line }}</div>
+      {%- endfor %}
+      {%- if r.at_risk_by_severity.critical %}
+      <div class="kpi-sub"><strong>{{ r.at_risk_by_severity.critical | totals | join(" and ") }}</strong> could ship without payment</div>
+      {%- elif n_findings %}
+      <div class="kpi-sub">Across {{ n_findings | plural("issue") }}</div>
+      {%- else %}
+      <div class="kpi-sub">No money at risk in this window</div>
+      {%- endif %}
+    </div>
+  </section>
+
+  <section class="card panel" aria-labelledby="overview-title">
+    <div class="panel-head">
+      <h2 id="overview-title">Reconciliation breakdown</h2>
+      {%- if extra_tx > 0 %}
+      <p>{{ r.transactions_checked | plural("transaction") }}: {{ r.stripe_payments_checked }} from Stripe, plus {{ extra_tx | plural("store order") }} with no matching Stripe payment in this window</p>
+      {%- elif r.transactions_checked %}
+      <p>{{ r.transactions_checked | plural("transaction") }}, all from Stripe</p>
+      {%- else %}
+      <p>No transactions in this window</p>
+      {%- endif %}
+    </div>
+    <div class="stack{% if not r.transactions_checked %} is-empty{% endif %}" role="img" aria-label="{{ r.reconciled_transactions }} reconciled
+      {%- for key in SEV %}, {{ r.affected_by_severity[key] }} {{ key }}{% endfor %}">
+      {%- if r.reconciled_transactions > 0 %}
+      <span class="seg sev-ok" style="flex-grow:{{ r.reconciled_transactions }}"></span>
+      {%- endif %}
+      {%- for key in SEV if r.affected_by_severity[key] > 0 %}
+      <span class="seg {{ SEV[key].cls }}" style="flex-grow:{{ r.affected_by_severity[key] }}"></span>
+      {%- endfor %}
+    </div>
+    <div class="legend">
+      <div class="lg sev-ok"><span class="lg-name">Reconciled</span><span class="lg-count">{{ r.reconciled_transactions }} · {{ r.reconciled_transactions | share(r.transactions_checked) }}</span><span class="lg-amt is-zero">Nothing at risk</span></div>
+      {%- for key in SEV %}
+      {%- set n = r.affected_by_severity[key] %}
+      <div class="lg {{ SEV[key].cls }}"><span class="lg-name">{{ SEV[key].label }}</span><span class="lg-count">{% if n %}{{ n }} · {{ n | share(r.transactions_checked) }}{% else %}0{% endif %}</span><span class="lg-amt{% if not r.at_risk_by_severity[key] %} is-zero{% endif %}">{{ r.at_risk_by_severity[key] | totals | join(" · ") }}</span></div>
+      {%- endfor %}
+    </div>
+  </section>
+
+  {%- if r.ok %}
+  <section class="card clear" aria-labelledby="clear-title">
+    <div class="clear-icon">{{ icon("shield") }}</div>
+    <div>
+      <h2 id="clear-title">No discrepancies found</h2>
+      {%- if r.transactions_checked %}
+      <p>Your store and Stripe agree on every payment in this window. No order is missing or duplicated, every total matches, and nothing unpaid or refunded is in your shipping queue.</p>
+      {%- else %}
+      <p>Nothing was paid in Stripe and no order was marked as paid in your store in this window.</p>
+      {%- endif %}
+      {%- if not r.livemode %}
+      <p>Because this audit used test data, it confirms your setup works. It says nothing yet about real customer payments.</p>
+      {%- endif %}
+      <a class="btn" href="{{ dashboard }}/payments" target="_blank" rel="noopener">View {{ "payments" if r.livemode else "test payments" }} in Stripe{{ icon("external") }}</a>
+    </div>
+  </section>
+  {%- else %}
+
+  <div class="section-head">
+    <div>
+      <h2>Issues to fix</h2>
+      <p>Sorted by how much damage each one can do. Every issue links to Stripe where an id is known.</p>
+    </div>
+    <nav class="jump" aria-label="Jump to severity">
+      {%- for key in present %}
+      <a href="#{{ SEV[key].anchor }}"><span class="badge {{ SEV[key].cls }}">{{ icon(SEV[key].icon) }}{{ SEV[key].label }} · {{ r.severity_counts[key] }}</span></a>
+      {%- endfor %}
+    </nav>
+  </div>
+
+  {%- for key in present %}
+  {%- set sev = SEV[key] %}
+  <section class="group {{ sev.cls }}" id="{{ sev.anchor }}" aria-labelledby="{{ sev.anchor }}-title">
+    <header class="group-head">
+      <span class="badge">{{ icon(sev.icon) }}{{ sev.label }}</span>
+      <h3 id="{{ sev.anchor }}-title">{{ sev.title }}</h3>
+      <span class="group-meta">{{ r.severity_counts[key] | plural("issue") }}
+        {%- if r.at_risk_by_severity[key] %} · <strong>{{ r.at_risk_by_severity[key] | totals | join(" + ") }}</strong> at risk{% endif %}</span>
+      <p class="group-note">{{ sev.note }}</p>
+    </header>
+    {%- for f in r.findings if f.severity == key %}
+    {%- set k = KIND[f.kind] %}
+    {%- set cur = f.currency %}
+
+    <article class="card finding">
+      <div class="finding-top">
+        <div class="f-icon">{{ icon(k.icon) }}</div>
+        <div class="finding-head">
+          <h4>{{ k.title }}</h4>
+          {%- if f.kind == "amount_mismatch" and f.stripe_amount is not none and f.ledger_amount is not none %}
+          <p>Your store recorded {{ f.amount_at_risk | money(cur) }} {{ "more" if f.ledger_amount > f.stripe_amount else "less" }} than Stripe actually charged. Revenue reports and any future refund will use the wrong amount.</p>
+          {%- elif f.kind == "duplicate_order" %}
+          <p>Stripe charged the customer once, but your store has {{ f.order_ids | length }} orders for that payment. The customer could receive {{ f.order_ids | length }} shipments while you are paid for only one.</p>
+          {%- else %}
+          <p>{{ k.explain }}</p>
+          {%- endif %}
+        </div>
+        <div class="risk"><span class="risk-label">At risk</span><span class="risk-amt">{{ f.amount_at_risk | money(cur) }}</span><span class="risk-basis">{{ k.basis }}</span></div>
+      </div>
+      <dl class="facts">
+        {%- if f.kind == "refunded_in_queue" %}
+        <div><dt>Paid on</dt><dd>{{ f.occurred_at | day }}</dd></div>
+        <div><dt>Stripe charged</dt><dd>{{ f.stripe_amount | money(cur) }}</dd></div>
+        <div><dt>Refunded</dt><dd><span class="delta">{{ f.amount_refunded | money(cur) }}</span> <span class="muted">(full)</span></dd></div>
+        <div><dt>Shipping status</dt><dd>Queued</dd></div>
+        {%- elif f.kind == "unpaid_in_queue" %}
+        <div><dt>Checkout started</dt><dd>{{ f.occurred_at | day }}</dd></div>
+        <div><dt>Stripe status</dt><dd>Not paid</dd></div>
+        <div><dt>Store recorded</dt><dd>{{ f.ledger_amount | money(cur) }}</dd></div>
+        <div><dt>Shipping status</dt><dd>Queued</dd></div>
+        {%- elif f.kind == "missing_order" %}
+        <div><dt>Paid on</dt><dd>{{ f.occurred_at | day }}</dd></div>
+        <div><dt>Stripe charged</dt><dd>{{ f.stripe_amount | money(cur) }}</dd></div>
+        <div><dt>Store recorded</dt><dd><span class="muted">No order</span></dd></div>
+        <div><dt>Shipping status</dt><dd><span class="muted">Not scheduled</span></dd></div>
+        {%- elif f.kind == "duplicate_order" %}
+        <div><dt>Paid on</dt><dd>{{ f.occurred_at | day }}</dd></div>
+        <div><dt>Stripe charged</dt><dd>{{ f.stripe_amount | money(cur) }}</dd></div>
+        <div><dt>Orders in store</dt><dd><span class="delta">{{ f.order_ids | length }}</span> <span class="muted">(expected 1)</span></dd></div>
+        <div><dt>Extra orders</dt><dd>{{ (f.order_ids | length) - 1 }}</dd></div>
+        {%- elif f.kind == "amount_mismatch" %}
+        <div><dt>Paid on</dt><dd>{{ f.occurred_at | day }}</dd></div>
+        <div><dt>Stripe charged</dt><dd>{{ f.stripe_amount | money(cur) }}</dd></div>
+        <div><dt>Store recorded</dt><dd>{{ f.ledger_amount | money(cur) }}</dd></div>
+        <div><dt>Difference</dt><dd>
+          {%- if f.stripe_amount is not none and f.ledger_amount is not none %}<span class="delta">{{ (f.ledger_amount - f.stripe_amount) | money(cur, signed=true) }}</span> <span class="muted">in store</span>
+          {%- else %}—{% endif %}</dd></div>
+        {%- else %}
+        <div><dt>Order created</dt><dd>{{ f.occurred_at | day }}</dd></div>
+        <div><dt>Stripe payment</dt><dd>None found</dd></div>
+        <div><dt>Store recorded</dt><dd>{{ f.ledger_amount | money(cur) }}</dd></div>
+        <div><dt>Store status</dt><dd>Marked paid</dd></div>
+        {%- endif %}
+      </dl>
+      <dl class="refs">
+        <div><dt>{{ "Orders" if f.order_ids | length > 1 else "Order" }}</dt><dd>
+          {%- for order_id in f.order_ids %}{{ id_chip(order_id) }}{% else %}<span class="none">No order found</span>{% endfor %}</dd></div>
+        <div><dt>Checkout session</dt><dd>
+          {%- if f.checkout_session_id %}{{ id_chip(f.checkout_session_id) }}{% else %}<span class="none">None on record</span>{% endif %}</dd></div>
+        <div><dt>Payment</dt><dd>
+          {%- if f.payment_intent_id %}{{ id_chip(f.payment_intent_id) }}
+          {%- elif f.kind == "unpaid_in_queue" %}<span class="none">None created, the checkout was not paid</span>
+          {%- else %}<span class="none">None on record</span>{% endif %}</dd></div>
+      </dl>
+      <div class="action">
+        <div class="action-body">
+          <p class="action-label">{{ icon("bolt") }}Recommended action</p>
+          <p>{{ k.action }}</p>
+        </div>
+        {%- if f.dashboard_url %}
+        <a class="btn" href="{{ f.dashboard_url }}" target="_blank" rel="noopener">{{ "View payment in Stripe" if f.payment_intent_id else "Find checkout in Stripe" }}{{ icon("external") }}</a>
+        {%- endif %}
+      </div>
+    </article>
+    {%- endfor %}
+  </section>
+  {%- endfor %}
+  {%- endif %}
+
+  <section class="card panel" aria-labelledby="checks-title">
+    <div class="panel-head">
+      <h2 id="checks-title">Checks performed</h2>
+      <p>{{ r.checks | length }} checks on every transaction in the audit window</p>
+    </div>
+    <ul class="checks">
+      {%- for c in r.checks %}
+      {%- set k = KIND[c.kind] %}
+      <li class="check">
+        <span class="f-icon {{ SEV[c.severity].cls if c.found else 'sev-ok' }}">{{ icon(k.icon) }}</span>
+        <div><p class="check-name">{{ k.check }}</p><p class="check-desc">{{ k.check_desc }}</p></div>
+        <span class="badge badge-sev {{ SEV[c.severity].cls }}">{{ SEV[c.severity].label }}</span>
+        {%- if c.found %}
+        <span class="badge result {{ SEV[c.severity].cls }}">{{ c.found }} found</span>
+        {%- else %}
+        <span class="badge result sev-ok">{{ icon("check") }}Passed</span>
+        {%- endif %}
+      </li>
+      {%- endfor %}
+    </ul>
+  </section>
+
+  <footer>
+    <div class="notes">
+      <div>
+        <h2>How “at risk” is calculated</h2>
+        <ul>
+          <li><strong>Orders that could ship unpaid:</strong> the full order value.</li>
+          <li><strong>Paid but no order:</strong> the amount the customer paid.</li>
+          <li><strong>Duplicate orders:</strong> the value of each extra order.</li>
+          <li><strong>Mismatched totals:</strong> the difference between Stripe and your store.</li>
+          <li><strong>Paid orders without a payment:</strong> the order value in your store.</li>
+        </ul>
+      </div>
+      <div>
+        <h2>About this audit</h2>
+        <p>This is a read-only comparison of your Stripe account with your store's order records. Nothing was changed in Stripe or in your store.
+          {%- if currencies | length == 1 and currencies[0] != "unknown" %} All amounts are in {{ currencies[0] | upper }}.
+          {%- else %} Amounts are shown in each payment's own currency and are never added across currencies.
+          {%- endif %} All times are in UTC.</p>
+        <p>Payments created shortly before or after the window were also checked, so orders placed near its edges are not flagged by mistake.</p>
+      </div>
+    </div>
+    <div class="colophon">
+      <span>Payment Reconciler · Report {{ r.report_id }}</span>
+      <span>{{ "Live" if r.livemode else "Test" }} mode · {{ window_text }}</span>
+    </div>
+  </footer>
+</main>
 </body>
 </html>

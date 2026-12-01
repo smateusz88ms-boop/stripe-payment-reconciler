@@ -6,6 +6,7 @@ import time
 import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -13,8 +14,11 @@ from psycopg_pool import ConnectionPool
 
 from reconciler.adapters.postgres import PostgresTransactionFactory
 from reconciler.domain.models import OrderStatus
+from reconciler.domain.reconcile import FindingKind, Severity, StripePayment
 from reconciler.domain.state_machine import is_fulfillable
+from reconciler.reporting import render_html
 from reconciler.services.fulfillment import FulfillmentService
+from reconciler.services.reconciliation import ReconciliationService
 from reconciler.services.webhooks import WebhookOutcome, WebhookService
 from tests import factories as f
 
@@ -165,3 +169,49 @@ def test_database_rejects_duplicate_payment_intent(pool: ConnectionPool) -> None
                     """,
                 (uuid.uuid4(), session_id),
             )
+
+
+def test_reconciliation_report_from_postgres_ledger(pg: PostgresTransactionFactory) -> None:
+    """Orders written by the webhook pipeline, read back from Postgres, audited against Stripe."""
+    svc = service(pg)
+    for session_id, amount in (("cs_ok", 1295), ("cs_refunded", 4900), ("cs_short", 2000)):
+        session = f.checkout_session(
+            session_id=session_id, payment_intent=f"pi_{session_id}", amount_total=amount
+        )
+        deliver(svc, f.event("checkout.session.completed", session))
+    # Stripe's view: cs_refunded was refunded (webhook lost), cs_short was charged less,
+    # cs_lost was paid but never reached the ledger.
+    created = f.NOW - 60
+    stripe_side = [
+        StripePayment("cs_ok", "pi_cs_ok", True, created, 1295, 0, True, "usd"),
+        StripePayment("cs_refunded", "pi_cs_refunded", True, created, 4900, 4900, True, "usd"),
+        StripePayment("cs_short", "pi_cs_short", True, created, 1800, 0, True, "usd"),
+        StripePayment("cs_lost", "pi_cs_lost", True, created, 3100, 0, True, "usd"),
+    ]
+    window_end = datetime.fromtimestamp(f.NOW, UTC)
+    report = ReconciliationService(
+        pg,
+        lambda a, b: [p for p in stripe_side if a <= p.created <= b],
+        clock=lambda: window_end,
+        business_name="Integration Store",
+    ).run(window_end - timedelta(days=1), window_end, livemode=True)
+
+    by_kind = {x.kind: x for x in report.findings}
+    assert set(by_kind) == {
+        FindingKind.REFUNDED_IN_QUEUE,
+        FindingKind.AMOUNT_MISMATCH,
+        FindingKind.MISSING_ORDER,
+    }
+    refunded = by_kind[FindingKind.REFUNDED_IN_QUEUE]
+    assert refunded.severity is Severity.CRITICAL
+    assert (refunded.amount_at_risk, refunded.currency) == (4900, "usd")
+    assert refunded.occurred_at == created
+    assert by_kind[FindingKind.AMOUNT_MISMATCH].ledger_amount == 2000  # read back from Postgres
+    assert by_kind[FindingKind.AMOUNT_MISMATCH].amount_at_risk == 200
+    assert report.at_risk_total() == {"usd": 4900 + 200 + 3100}
+    assert (report.transactions_checked, report.reconciled_transactions) == (4, 1)
+
+    html = render_html(report)
+    assert "<h1>Integration Store</h1>" in html
+    assert "$82.00" in html
+    assert 'href="https://dashboard.stripe.com/payments/pi_cs_refunded"' in html

@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 DEFAULT_STRIPE_API_VERSION = "2025-03-31.basil"
+MAX_BUSINESS_NAME_LENGTH = 120
 
 
 class ConfigError(Exception):
@@ -20,6 +21,8 @@ class Settings:
     stripe_api_version: str
     admin_api_token: str | None
     reconcile_livemode: bool
+    # Shown as the title of the HTML report, e.g. "Driftwood Supply Co.". Optional.
+    report_business_name: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -49,6 +52,12 @@ class Settings:
         if livemode_raw not in ("true", "false"):
             raise ConfigError("RECONCILE_LIVEMODE must be true or false")
 
+        business_name = " ".join(source.get("REPORT_BUSINESS_NAME", "").split()) or None
+        if business_name is not None and len(business_name) > MAX_BUSINESS_NAME_LENGTH:
+            raise ConfigError(
+                f"REPORT_BUSINESS_NAME must be at most {MAX_BUSINESS_NAME_LENGTH} characters"
+            )
+
         return cls(
             database_url=database_url,
             webhook_secrets=secrets,
@@ -58,4 +67,5 @@ class Settings:
             or DEFAULT_STRIPE_API_VERSION,
             admin_api_token=source.get("ADMIN_API_TOKEN", "").strip() or None,
             reconcile_livemode=livemode_raw == "true",
+            report_business_name=business_name,
         )

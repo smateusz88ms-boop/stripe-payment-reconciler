@@ -169,6 +169,7 @@ def session_to_payment(session: Mapping[str, Any]) -> StripePayment | None:
             amount_refunded = refunded if isinstance(refunded, int) else 0
 
     amount_total = session.get("amount_total")
+    currency = session.get("currency")
     return StripePayment(
         checkout_session_id=session_id,
         payment_intent_id=payment_intent_id,
@@ -177,4 +178,5 @@ def session_to_payment(session: Mapping[str, Any]) -> StripePayment | None:
         amount_total=amount_total if isinstance(amount_total, int) else None,
         amount_refunded=amount_refunded,
         paid=session.get("payment_status") in ("paid", "no_payment_required"),
+        currency=currency.lower() if isinstance(currency, str) and currency else None,
     )

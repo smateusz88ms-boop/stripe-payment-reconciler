@@ -96,6 +96,14 @@ def test_gives_up_after_max_attempts() -> None:
     assert len(transport.calls) == 4
 
 
+def test_session_currency_is_mapped_lowercase() -> None:
+    session = {**f.checkout_session(), "currency": "EUR"}
+    mapped = session_to_payment(session)
+    assert mapped is not None and mapped.currency == "eur"
+    missing = session_to_payment({**f.checkout_session(), "currency": None})
+    assert missing is not None and missing.currency is None
+
+
 def test_non_payment_sessions_skipped() -> None:
     assert session_to_payment(f.checkout_session(mode="subscription")) is None
 
