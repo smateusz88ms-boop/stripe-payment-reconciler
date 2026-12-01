@@ -42,10 +42,16 @@ flowchart LR
     V -- no --> R400[400]
     V -- yes --> TX[(one DB transaction:<br/>claim event id + merge order facts)]
     TX --> Q[[fulfillment_queue view<br/>live, paid, not refunded, has address]]
-    Q --> N[fulfillment worker<br/>polls GET /fulfillment-queue]
-    C[reconcile CLI / cron] -- read-only restricted key --> SA[Stripe API]
+    NF[n8n: ship paid orders<br/>every 5 min] -->|"GET /fulfillment-queue"| Q
+    NF --> WH[warehouse / 3PL]
+    NF -->|"POST /orders/:id/fulfill<br/>row lock + re-check"| TX
+    NF -.->|"409: refunded after read"| SL[Slack alert]
+    C[reconcile CLI / API] -- read-only restricted key --> SA[Stripe API]
     C --> TX
     C --> REP[JSON + HTML report<br/>exit code 2 on findings]
+    NR[n8n: daily alert] -->|"GET /reconciliation"| C
+    NR -.->|findings| SL
+    NR -.->|HTML report| EM[email]
 ```
 
 Layers: `domain/` (pure, no I/O) → `services/` (use cases) → `adapters/` (PostgreSQL, Stripe HTTP) → `api/`, `cli.py`.
@@ -101,6 +107,21 @@ Amounts at risk are totalled per currency and never added across currencies. Lin
 payment in the Stripe Dashboard, under `/test/` for test-mode reports. Set `REPORT_BUSINESS_NAME`
 to put the store's name on the report.
 
+## n8n workflows
+
+[`n8n/`](n8n/) has two importable workflows, verified on `n8nio/n8n:2.49.9`:
+
+- **`reconciliation-alert.json`**: reconciles the previous UTC day every morning. On findings it
+  posts an urgent Slack message (counts, amount at risk per severity, Stripe links) and emails the
+  HTML report.
+- **`fulfillment-ready.json`**: the pull model. Every 5 minutes it reads `GET /fulfillment-queue`,
+  hands each order to the warehouse, then calls `POST /orders/{id}/fulfill`. If a refund or
+  dispute landed in between, the API answers `409` and Slack gets a "Stop this shipment" alert.
+
+The exports contain no credentials or instance URLs: the admin token, Slack and SMTP live in n8n
+credentials, everything else in one Settings node. Setup steps are in
+[n8n/README.md](n8n/README.md).
+
 ## Tests
 
 ```bash
@@ -111,7 +132,10 @@ TEST_DATABASE_URL=postgresql://reconciler:reconciler@localhost:5432/reconciler p
 
 CI runs `ruff check .` and the full suite against PostgreSQL 16, and fails if integration tests
 are skipped. `tests/test_readme.py` fails if a test named in the failure-mode table above is
-renamed or removed.
+renamed or removed; `tests/test_audit_checklist.py` does the same for
+[AUDIT_CHECKLIST.md](AUDIT_CHECKLIST.md) and checks its Part B against the report template.
+`tests/test_n8n_workflows.py` checks the n8n exports: valid graphs, no secrets or private URLs,
+every HTTP call matches a FastAPI route, and alert wording matches the report.
 
 Webhook payloads in the tests are synthetic: `tests/factories.py` builds them by hand following
 Stripe's API reference and signs them with Stripe's documented v1 scheme. They are not recordings

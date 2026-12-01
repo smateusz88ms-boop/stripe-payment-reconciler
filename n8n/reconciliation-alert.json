@@ -1,0 +1,385 @@
+{
+  "name": "Stripe reconciliation alert",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily Stripe reconciliation alert\nRuns the reconciler over the previous full UTC day(s). When anything is found, posts an urgent Slack message and emails the HTML report.\n\n**Before activating:** edit **Settings**, then pick credentials on the HTTP nodes (Bearer Auth = `ADMIN_API_TOKEN`), **Post to Slack** and **Email report**. See `n8n/README.md`.",
+        "height": 220,
+        "width": 620
+      },
+      "id": "81bbb4af-093b-5f9b-905a-fbadb8719958",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "d93aaec6-c0af-58c1-9eb9-d9dde7ee2388",
+      "name": "Daily at 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "382fd093-d2c7-5372-ba68-2dce0e6b5d0d",
+              "name": "reconcilerBaseUrl",
+              "value": "https://reconciler.example.com",
+              "type": "string"
+            },
+            {
+              "id": "91d00fd9-6fc0-5dbe-ac33-89b34165fb53",
+              "name": "lookbackDays",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "9313d62d-0191-521b-982a-8de428de29f5",
+              "name": "slackChannel",
+              "value": "#payments-alerts",
+              "type": "string"
+            },
+            {
+              "id": "ff8de82c-f07d-5179-83e3-03f08c496e4d",
+              "name": "alertEmailTo",
+              "value": "finance@example.com",
+              "type": "string"
+            },
+            {
+              "id": "c5d9295b-7957-59eb-a5bf-c08f14d4166b",
+              "name": "alertEmailFrom",
+              "value": "reconciler@example.com",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c087e78c-c97e-56a6-aaf6-6babe42ff7ce",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "notes": "Edit me: reconciler URL, Slack channel, email",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Settings').first().json.reconcilerBaseUrl.replace(/\\/+$/, '') }}/reconciliation",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "since",
+              "value": "={{ $now.setZone('UTC').startOf('day').minus({ days: $('Settings').first().json.lookbackDays }).toISO() }}"
+            },
+            {
+              "name": "until",
+              "value": "={{ $now.setZone('UTC').startOf('day').toISO() }}"
+            },
+            {
+              "name": "format",
+              "value": "json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "e9d9dd63-6ea3-5fcc-9e29-5326d91e5275",
+      "name": "Run reconciliation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "39131be8-db46-51ee-a8e5-eeda89cc51a0",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "002b3795-88ac-54f2-9ba8-445dc0dae6e3",
+      "name": "Any issues?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "391a91c6-2d55-502a-ae57-287e1608a205",
+      "name": "All reconciled",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns the reconciliation JSON into a Slack message and an email summary.\n// Labels and titles mirror the HTML report (reconciler/templates/report.html).\nconst report = $input.first().json;\n\nconst SEVERITY = {\n  critical: { label: \"Critical\", note: \"Fix today, before your next shipping batch goes out.\" },\n  high: { label: \"High\", note: \"Fix within 24 hours. These lead to refund requests and chargebacks.\" },\n  medium: { label: \"Medium\", note: \"Fix this week. The money arrived, but your records show the wrong total.\" },\n  low: { label: \"Low\", note: \"Confirm before shipping. This can be legitimate, but it is often a bug.\" },\n};\nconst TITLE = {\n  refunded_in_queue: \"Refunded order is still waiting to ship\",\n  unpaid_in_queue: \"Unpaid order is queued for shipping\",\n  missing_order: \"Customer paid, but no order was created\",\n  duplicate_order: \"One payment created more than one order\",\n  amount_mismatch: \"Order total doesn't match the Stripe charge\",\n  orphan_order: \"Order marked as paid, but Stripe has no payment\",\n};\nconst MAX_LISTED = 5;\nconst MONTHS = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"];\nconst DAY_MS = 24 * 60 * 60 * 1000;\n\n// Same rules as reconciler/reporting.py: amounts are in the currency's smallest unit.\nconst ZERO_DECIMAL = [\"bif\", \"clp\", \"djf\", \"gnf\", \"jpy\", \"kmf\", \"krw\", \"mga\", \"pyg\", \"rwf\", \"ugx\", \"vnd\", \"vuv\", \"xaf\", \"xof\", \"xpf\"];\nconst THREE_DECIMAL = [\"bhd\", \"jod\", \"kwd\", \"omr\", \"tnd\"];\nconst SYMBOL = { usd: \"$\", eur: \"€\", gbp: \"£\" };\n\nfunction money(amount, currency) {\n  const code = String(currency || \"\").toLowerCase();\n  const decimals = ZERO_DECIMAL.includes(code) ? 0 : THREE_DECIMAL.includes(code) ? 3 : 2;\n  const number = (Math.abs(Number(amount) || 0) / 10 ** decimals).toLocaleString(\"en-US\", {\n    minimumFractionDigits: decimals,\n    maximumFractionDigits: decimals,\n  });\n  const sign = amount < 0 ? \"-\" : \"\";\n  if (SYMBOL[code]) return `${sign}${SYMBOL[code]}${number}`;\n  if (code && code !== \"unknown\") return `${sign}${number} ${code.toUpperCase()}`;\n  return `${sign}${number}`;\n}\n\n// Slack mrkdwn needs &, < and > escaped; everything from the API is treated as untrusted text.\nfunction slackText(value) {\n  return String(value ?? \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n}\n\nfunction totals(byCurrency) {\n  const entries = Object.entries(byCurrency || {}).filter(([, amount]) => amount);\n  return entries.length ? entries.map(([c, a]) => money(a, c)).join(\" + \") : money(0, \"usd\");\n}\n\nfunction htmlText(value) {\n  return slackText(value).replace(/\"/g, \"&quot;\");\n}\n\n// Same output as format_window() in reconciler/reporting.py.\nfunction day(d, withYear = true) {\n  const text = `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;\n  return withYear ? `${text}, ${d.getUTCFullYear()}` : text;\n}\n\nfunction clock(d) {\n  const h = d.getUTCHours();\n  return `${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, \"0\")} ${h < 12 ? \"AM\" : \"PM\"}`;\n}\n\nfunction windowText(startIso, endIso) {\n  const a = new Date(startIso);\n  let b = new Date(endIso);\n  if (a.getTime() % DAY_MS !== 0 || b.getTime() % DAY_MS !== 0) {\n    return `${day(a)}, ${clock(a)} – ${day(b)}, ${clock(b)} (UTC)`;\n  }\n  b = new Date(Math.max(a.getTime(), b.getTime() - DAY_MS));\n  if (a.getTime() === b.getTime()) return `${day(a)} (UTC)`;\n  if (a.getUTCFullYear() === b.getUTCFullYear()) return `${day(a, false)} – ${day(b)} (UTC)`;\n  return `${day(a)} – ${day(b)} (UTC)`;\n}\n\nconst findings = report.findings || [];\nconst present = Object.keys(SEVERITY).filter((s) => (report.severity_counts || {})[s]);\nconst worst = present[0];\nconst issues = `${findings.length} ${findings.length === 1 ? \"issue\" : \"issues\"}`;\nconst atRisk = totals(report.at_risk_total);\nconst window = windowText(report.window_start, report.window_end);\nconst mode = report.livemode ? \"Live mode\" : \"Test mode\";\nconst store = report.business_name ? `${report.business_name}: ` : \"\";\nconst bySeverity = present.map((s) => `${report.severity_counts[s]} ${SEVERITY[s].label}`).join(\" · \");\nconst riskBySeverity = present\n  .map((s) => `${SEVERITY[s].label} ${totals((report.at_risk_by_severity || {})[s])}`)\n  .join(\" · \");\nconst health = report.health_percent == null ? \"\" : ` (${report.health_percent}%)`;\nconst checked = `${report.transactions_checked} transactions checked, ${report.reconciled_transactions} reconciled${health}`;\nconst headline = `${store}Stripe reconciliation found ${issues}, ${atRisk} at risk`;\n\nfunction findingLine(f) {\n  const ref = f.payment_intent_id || f.checkout_session_id || (f.order_ids || [])[0] || \"\";\n  const link = f.dashboard_url ? `<${f.dashboard_url}|${slackText(ref)}>` : `\\`${slackText(ref)}\\``;\n  const amount = f.amount_at_risk ? ` · ${money(f.amount_at_risk, f.currency)}` : \"\";\n  return `• *${SEVERITY[f.severity].label}* · ${TITLE[f.kind] || f.kind}${amount} · ${link}`;\n}\n\nconst slack = [\n  `${worst === \"critical\" ? \":rotating_light:\" : \":warning:\"} *${slackText(headline)}*`,\n  `${window} · ${mode}${report.livemode ? \"\" : \" (no real money moved)\"} · ${checked}`,\n  `*Issues:* ${bySeverity}`,\n  `*At risk:* ${riskBySeverity}`,\n  `*${SEVERITY[worst].label}:* ${SEVERITY[worst].note}`,\n  \"\",\n  ...findings.slice(0, MAX_LISTED).map(findingLine),\n  findings.length > MAX_LISTED\n    ? `_…and ${findings.length - MAX_LISTED} more. The full HTML report is in the email._`\n    : \"_The full HTML report is in the email._\",\n].join(\"\\n\");\n\nconst rows = findings\n  .map((f) => {\n    const ref = f.payment_intent_id || f.checkout_session_id || (f.order_ids || [])[0] || \"\";\n    const cell = f.dashboard_url\n      ? `<a href=\"${htmlText(f.dashboard_url)}\">${htmlText(ref)}</a>`\n      : htmlText(ref);\n    const amount = f.amount_at_risk ? money(f.amount_at_risk, f.currency) : \"\";\n    return `<tr><td style=\"padding:6px 12px 6px 0\"><strong>${SEVERITY[f.severity].label}</strong></td>`\n      + `<td style=\"padding:6px 12px 6px 0\">${htmlText(TITLE[f.kind] || f.kind)}</td>`\n      + `<td style=\"padding:6px 12px 6px 0;white-space:nowrap\">${amount}</td>`\n      + `<td style=\"padding:6px 0;font-family:monospace;font-size:12px\">${cell}</td></tr>`;\n  })\n  .join(\"\");\n\nconst emailHtml = `<div style=\"font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2937;font-size:14px;line-height:1.5\">\n<p style=\"font-size:16px;margin:0 0 4px\"><strong>${htmlText(headline)}</strong></p>\n<p style=\"margin:0 0 16px;color:#6b7280\">${htmlText(window)} · ${mode} · ${htmlText(checked)}</p>\n<p style=\"margin:0\"><strong>Issues:</strong> ${bySeverity}</p>\n<p style=\"margin:0 0 16px\"><strong>At risk:</strong> ${htmlText(riskBySeverity)}</p>\n<p style=\"margin:0 0 16px\"><strong>${SEVERITY[worst].label}:</strong> ${SEVERITY[worst].note}</p>\n<table style=\"border-collapse:collapse;font-size:13px\">${rows}</table>\n<p style=\"margin:16px 0 0;color:#6b7280\">The full report is attached. It opens in any browser and prints to PDF, with a recommended action for every finding.</p>\n</div>`;\n\nconst prefix = report.livemode ? \"[Action needed]\" : \"[Test mode]\";\nconst windowDate = String(report.window_start).slice(0, 10);\n\nreturn [{\n  json: {\n    slackText: slack,\n    emailSubject: `${prefix} ${headline} · ${window}`,\n    emailHtml,\n    reportFileName: `stripe-reconciliation-${windowDate}-${report.livemode ? \"live\" : \"test\"}.html`,\n    since: report.window_start,\n    until: report.window_end,\n    livemode: report.livemode,\n  },\n}];"
+      },
+      "id": "e1f46480-22a7-5d61-8a34-115f5064e93f",
+      "name": "Build alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Settings').first().json.slackChannel }}",
+          "mode": "name"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "unfurl_links": false
+        }
+      },
+      "id": "10464867-17db-52b5-ac71-64530148054e",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1100,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Settings').first().json.reconcilerBaseUrl.replace(/\\/+$/, '') }}/reconciliation",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "since",
+              "value": "={{ $('Build alert').first().json.since }}"
+            },
+            {
+              "name": "until",
+              "value": "={{ $('Build alert').first().json.until }}"
+            },
+            {
+              "name": "livemode",
+              "value": "={{ $('Build alert').first().json.livemode }}"
+            },
+            {
+              "name": "format",
+              "value": "html"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "reportHtml"
+            }
+          },
+          "timeout": 300000
+        }
+      },
+      "id": "b673ca3c-83ea-51f5-9529-064072b6f1ed",
+      "name": "Download HTML report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "notes": "Same window as the JSON run",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Wraps the downloaded HTML report as an email attachment with a readable file name.\nconst alert = $('Build alert').first().json;\nconst html = String($input.first().json.reportHtml || \"\");\nif (!html.includes(\"<html\")) {\n  throw new Error(\"The reconciler did not return an HTML report\");\n}\nreturn [{\n  json: { fileName: alert.reportFileName },\n  binary: {\n    report: {\n      data: Buffer.from(html, \"utf8\").toString(\"base64\"),\n      mimeType: \"text/html\",\n      fileExtension: \"html\",\n      fileName: alert.reportFileName,\n    },\n  },\n}];"
+      },
+      "id": "28d3ac8e-814b-5fff-854b-0f2864efacb1",
+      "name": "Attach report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Settings').first().json.alertEmailFrom }}",
+        "toEmail": "={{ $('Settings').first().json.alertEmailTo }}",
+        "subject": "={{ $('Build alert').first().json.emailSubject }}",
+        "emailFormat": "html",
+        "html": "={{ $('Build alert').first().json.emailHtml }}",
+        "options": {
+          "attachments": "report",
+          "appendAttribution": false
+        }
+      },
+      "id": "c2fd13f4-dfa4-544a-9cfc-ba390887cdea",
+      "name": "Email report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Daily at 07:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Run reconciliation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run reconciliation": {
+      "main": [
+        [
+          {
+            "node": "Any issues?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any issues?": {
+      "main": [
+        [
+          {
+            "node": "Build alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "All reconciled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build alert": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Download HTML report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download HTML report": {
+      "main": [
+        [
+          {
+            "node": "Attach report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach report": {
+      "main": [
+        [
+          {
+            "node": "Email report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

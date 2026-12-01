@@ -437,7 +437,9 @@ reconciler reconcile --since 2026-11-01 --until 2026-12-01 --livemode --out-dir 
 ```
 
 This writes a JSON file and a self-contained HTML report, and exits with code `2` when anything
-is found, so a scheduler can raise an alert. The rules shared by all six checks:
+is found, so a scheduler can raise an alert. For ongoing monitoring,
+[`n8n/reconciliation-alert.json`](n8n/README.md) runs the same checks every morning and alerts
+Slack and email on findings. The rules shared by all six checks:
 
 - **Stripe side:** Checkout Sessions in `payment` mode, read with a restricted key and an explicit
   `Stripe-Version`, with the latest charge expanded for refunds. Sessions are fetched for the

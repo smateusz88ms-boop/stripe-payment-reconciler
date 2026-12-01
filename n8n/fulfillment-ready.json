@@ -1,0 +1,395 @@
+{
+  "name": "Ship paid orders (pull model)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Ship paid orders (pull model)\nEvery 5 minutes: read `GET /fulfillment-queue`, hand each order to the warehouse, then `POST /orders/{id}/fulfill`. A `409` means a refund or dispute landed after the queue was read: the order must not ship, so Slack gets an urgent alert.\n\n**Before activating:** edit **Settings**, replace **Send to warehouse** with your warehouse or 3PL step, pick the Bearer Auth credential (`ADMIN_API_TOKEN`) on both HTTP nodes and a Slack credential. See `n8n/README.md`.",
+        "height": 260,
+        "width": 700
+      },
+      "id": "097040bf-f395-5059-87fa-4cc84482e04e",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "66421ad1-495d-5e31-a130-89d5386bf307",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "356ee889-7aa8-53bf-a94c-3c7d0fe3e64d",
+              "name": "reconcilerBaseUrl",
+              "value": "https://reconciler.example.com",
+              "type": "string"
+            },
+            {
+              "id": "90511e93-58ec-50a9-881e-0423d5ebfeae",
+              "name": "batchSize",
+              "value": 25,
+              "type": "number"
+            },
+            {
+              "id": "591c9fe5-8f81-5cfd-982a-e01c8082ca36",
+              "name": "slackChannel",
+              "value": "#fulfillment-alerts",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3f7650d6-ab87-5383-9281-839d6c5e109d",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "notes": "Edit me: reconciler URL, batch size, Slack channel",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Settings').first().json.reconcilerBaseUrl.replace(/\\/+$/, '') }}/fulfillment-queue",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "={{ $('Settings').first().json.batchSize }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "46058064-4989-5809-a7b5-dd571160e747",
+      "name": "Get fulfillment queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "orders",
+        "options": {}
+      },
+      "id": "7720d614-2c02-58f6-ad74-2e2b3c7b3063",
+      "name": "One item per order",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "2745c9be-f838-57f7-b325-987fe7fc712a",
+      "name": "Send to warehouse",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ],
+      "notes": "Placeholder: replace with your warehouse / 3PL step",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.reconcilerBaseUrl.replace(/\\/+$/, '') }}/orders/{{ $('One item per order').item.json.id }}/fulfill",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "befb7761-86d7-56ed-9efe-5ce89819b2e7",
+      "name": "Mark fulfilled",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "notes": "409 = refunded or disputed after the queue read",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "db912247-e491-5fc0-a778-a9d0694902e9",
+                    "leftValue": "={{ $json.statusCode }}",
+                    "rightValue": 200,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  },
+                  {
+                    "id": "32bf74a5-c645-58d1-927a-22242b82c508",
+                    "leftValue": "={{ $json.statusCode }}",
+                    "rightValue": 300,
+                    "operator": {
+                      "type": "number",
+                      "operation": "lt"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Fulfilled"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "1747561d-9642-5d8b-a19b-84537f04ae5a",
+                    "leftValue": "={{ $json.statusCode }}",
+                    "rightValue": 409,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Blocked (409)"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Failed"
+        }
+      },
+      "id": "c9f64422-8233-5741-a6c1-62f8ce15417f",
+      "name": "Check result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "ee30d1ed-28e7-52a2-935a-df7774372f6b",
+      "name": "Fulfilled",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Runs once per order that the reconciler refused to mark fulfilled (409) or that failed.\nconst order = $('One item per order').item.json;\nconst response = $input.item.json;\nconst status = response.statusCode;\nconst detail = (response.body && response.body.detail) || response.statusMessage || \"no details\";\n\n// Same rules as reconciler/reporting.py: amounts are in the currency's smallest unit.\nconst ZERO_DECIMAL = [\"bif\", \"clp\", \"djf\", \"gnf\", \"jpy\", \"kmf\", \"krw\", \"mga\", \"pyg\", \"rwf\", \"ugx\", \"vnd\", \"vuv\", \"xaf\", \"xof\", \"xpf\"];\nconst THREE_DECIMAL = [\"bhd\", \"jod\", \"kwd\", \"omr\", \"tnd\"];\nconst SYMBOL = { usd: \"$\", eur: \"€\", gbp: \"£\" };\n\nfunction money(amount, currency) {\n  const code = String(currency || \"\").toLowerCase();\n  const decimals = ZERO_DECIMAL.includes(code) ? 0 : THREE_DECIMAL.includes(code) ? 3 : 2;\n  const number = (Math.abs(Number(amount) || 0) / 10 ** decimals).toLocaleString(\"en-US\", {\n    minimumFractionDigits: decimals,\n    maximumFractionDigits: decimals,\n  });\n  const sign = amount < 0 ? \"-\" : \"\";\n  if (SYMBOL[code]) return `${sign}${SYMBOL[code]}${number}`;\n  if (code && code !== \"unknown\") return `${sign}${number} ${code.toUpperCase()}`;\n  return `${sign}${number}`;\n}\n\n// Slack mrkdwn needs &, < and > escaped; everything from the API is treated as untrusted text.\nfunction slackText(value) {\n  return String(value ?? \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n}\n\nconst pi = order.payment_intent_id;\nconst payment = pi\n  ? `<https://dashboard.stripe.com/payments/${encodeURIComponent(pi)}|${slackText(pi)}>`\n  : `\\`${slackText(order.checkout_session_id || \"no Stripe id\")}\\``;\nconst amount = order.amount_total == null ? \"unknown amount\" : money(order.amount_total, order.currency);\n\nconst lines = status === 409\n  ? [\n      `:octagonal_sign: *Stop this shipment: order \\`${slackText(order.id)}\\` can no longer be shipped*`,\n      \"It was handed to the warehouse, then the reconciler refused to mark it fulfilled. A refund, dispute or another change landed after the queue was read.\",\n      `*Reason:* ${slackText(detail)}`,\n      `*Order:* ${amount} · Stripe payment ${payment}`,\n      \"Pull it from the warehouse before it ships. If it already shipped, contact the customer about a return.\",\n    ]\n  : [\n      `:warning: *Fulfillment update failed for order \\`${slackText(order.id)}\\` (HTTP ${slackText(status)})*`,\n      `*Reason:* ${slackText(detail)}`,\n      `*Order:* ${amount} · Stripe payment ${payment}`,\n      \"The order was handed to the warehouse but is still in the fulfillment queue, so the next run will hand it off again. Fix the cause or hold the order at the warehouse.\",\n    ];\n\nreturn { json: { slackText: lines.join(\"\\n\"), orderId: order.id, statusCode: status } };"
+      },
+      "id": "c9d1db7b-b7c7-5652-8214-2d50a43963d8",
+      "name": "Build Slack alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $('Settings').first().json.slackChannel }}",
+          "mode": "name"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "unfurl_links": false
+        }
+      },
+      "id": "bec45ad7-563d-51eb-86f9-30279cd8a751",
+      "name": "Alert on Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1760,
+        80
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Get fulfillment queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get fulfillment queue": {
+      "main": [
+        [
+          {
+            "node": "One item per order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per order": {
+      "main": [
+        [
+          {
+            "node": "Send to warehouse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to warehouse": {
+      "main": [
+        [
+          {
+            "node": "Mark fulfilled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark fulfilled": {
+      "main": [
+        [
+          {
+            "node": "Check result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check result": {
+      "main": [
+        [
+          {
+            "node": "Fulfilled",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Slack alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Slack alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Slack alert": {
+      "main": [
+        [
+          {
+            "node": "Alert on Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
