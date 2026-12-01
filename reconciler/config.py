@@ -12,6 +12,24 @@ class ConfigError(Exception):
     pass
 
 
+def _business_name(source: Mapping[str, str]) -> str | None:
+    business_name = " ".join(source.get("REPORT_BUSINESS_NAME", "").split()) or None
+    if business_name is not None and len(business_name) > MAX_BUSINESS_NAME_LENGTH:
+        raise ConfigError(
+            f"REPORT_BUSINESS_NAME must be at most {MAX_BUSINESS_NAME_LENGTH} characters"
+        )
+    return business_name
+
+
+def stripe_key_mode(key: str) -> bool | None:
+    """True for live keys, False for test keys, None if the prefix is not recognized."""
+    if key.startswith(("sk_live_", "rk_live_")):
+        return True
+    if key.startswith(("sk_test_", "rk_test_")):
+        return False
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     database_url: str
@@ -52,11 +70,7 @@ class Settings:
         if livemode_raw not in ("true", "false"):
             raise ConfigError("RECONCILE_LIVEMODE must be true or false")
 
-        business_name = " ".join(source.get("REPORT_BUSINESS_NAME", "").split()) or None
-        if business_name is not None and len(business_name) > MAX_BUSINESS_NAME_LENGTH:
-            raise ConfigError(
-                f"REPORT_BUSINESS_NAME must be at most {MAX_BUSINESS_NAME_LENGTH} characters"
-            )
+        business_name = _business_name(source)
 
         return cls(
             database_url=database_url,
@@ -69,3 +83,52 @@ class Settings:
             reconcile_livemode=livemode_raw == "true",
             report_business_name=business_name,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class AuditSettings:
+    """Configuration for `reconciler audit` (a client's database, not ours).
+
+    Needs only a Stripe key: no DATABASE_URL and no webhook secrets. The ledger DSN comes from
+    `--ledger-url` or `AUDIT_LEDGER_URL` (the flag wins); the variable keeps the password out of
+    shell history.
+    """
+
+    stripe_api_key: str
+    stripe_api_version: str
+    ledger_url: str | None = None
+    report_business_name: str | None = None
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> AuditSettings:
+        source = os.environ if env is None else env
+        key = source.get("STRIPE_API_KEY", "").strip()
+        if not key:
+            raise ConfigError(
+                "STRIPE_API_KEY is required for audit (a restricted read-only key, rk_live_...)"
+            )
+        return cls(
+            stripe_api_key=key,
+            stripe_api_version=source.get("STRIPE_API_VERSION", "").strip()
+            or DEFAULT_STRIPE_API_VERSION,
+            ledger_url=source.get("AUDIT_LEDGER_URL", "").strip() or None,
+            report_business_name=_business_name(source),
+        )
+
+    def key_warning(self) -> str | None:
+        if self.stripe_api_key.startswith("sk_live_"):
+            return (
+                "STRIPE_API_KEY is a full secret key (sk_live_...). An audit only reads data: "
+                "use a restricted key (rk_live_...) with read access to Checkout Sessions, "
+                "PaymentIntents and Charges."
+            )
+        return None
+
+    def check_mode(self, livemode: bool) -> None:
+        """A test key cannot see live payments and the other way round; the report would be
+        nothing but false findings."""
+        key_mode = stripe_key_mode(self.stripe_api_key)
+        if key_mode is not None and key_mode != livemode:
+            key_kind = "a live" if key_mode else "a test"
+            wanted = "live mode (--livemode)" if livemode else "test mode (no --livemode)"
+            raise ConfigError(f"STRIPE_API_KEY is {key_kind} key, but the audit is in {wanted}")

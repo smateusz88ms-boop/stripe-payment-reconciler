@@ -38,8 +38,8 @@ def day(n: int) -> int:
     return int(T0.timestamp()) + (n - 1) * 86400 + 15 * 3600
 
 
-def scenario(livemode: bool = True) -> ReconciliationReport:
-    """One finding of every kind; mirrors the approved mockup (mockups/report.html)."""
+def scenario_sides(livemode: bool = True) -> tuple[list[StripePayment], list[LedgerOrder]]:
+    """Stripe side and ledger side of `scenario()`; also used by the foreign-ledger audit test."""
     P, L = StripePayment, LedgerOrder  # noqa: N806
     m = livemode
     payments = [
@@ -62,6 +62,12 @@ def scenario(livemode: bool = True) -> ReconciliationReport:
             for i in range(5)
         ),
     ]
+    return payments, orders
+
+
+def scenario(livemode: bool = True) -> ReconciliationReport:
+    """One finding of every kind; mirrors the approved mockup (mockups/report.html)."""
+    payments, orders = scenario_sides(livemode)
     start, end = int(T0.timestamp()), int(T1.timestamp())
     return ReconciliationReport.build(
         generated_at=GENERATED,

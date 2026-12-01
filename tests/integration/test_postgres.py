@@ -18,7 +18,7 @@ from reconciler.domain.reconcile import FindingKind, Severity, StripePayment
 from reconciler.domain.state_machine import is_fulfillable
 from reconciler.reporting import render_html
 from reconciler.services.fulfillment import FulfillmentService
-from reconciler.services.reconciliation import ReconciliationService
+from reconciler.services.reconciliation import ReconciliationService, TransactionLedgerSource
 from reconciler.services.webhooks import WebhookOutcome, WebhookService
 from tests import factories as f
 
@@ -190,7 +190,7 @@ def test_reconciliation_report_from_postgres_ledger(pg: PostgresTransactionFacto
     ]
     window_end = datetime.fromtimestamp(f.NOW, UTC)
     report = ReconciliationService(
-        pg,
+        TransactionLedgerSource(pg),
         lambda a, b: [p for p in stripe_side if a <= p.created <= b],
         clock=lambda: window_end,
         business_name="Integration Store",

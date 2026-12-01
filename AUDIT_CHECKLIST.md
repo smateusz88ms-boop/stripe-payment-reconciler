@@ -29,9 +29,27 @@ yet. Part B items have a fixed severity per check, the same as in the report.
 
 - **Stripe:** a restricted key (`rk_live_...`) with read access to Checkout Sessions,
   PaymentIntents and Charges, plus a "View only" Dashboard seat for webhook settings and
-  delivery logs. No secret key (`sk_live_...`) and no write access.
-- **Database:** a read-only Postgres role, or the Supabase SQL editor with the owner present.
-  The checklist never writes to the client's database.
+  delivery logs. No secret key (`sk_live_...`) and no write access. `reconciler audit` prints a
+  warning if it is given an `sk_live_` key, and refuses a test key for a live audit.
+- **Database:** a dedicated read-only Postgres role, or the Supabase SQL editor with the owner
+  present. The checklist never writes to the client's database. For Part B, the client (or
+  their developer) creates the role and removes it after the audit:
+
+  ```sql
+  create role auditor with login password '<long random password>';
+  grant usage on schema public to auditor;
+  grant select on public.orders to auditor;
+  -- needed when the table has RLS enabled (it should, see A4); without it the role sees no rows
+  create policy "auditor reads orders" on public.orders for select to auditor using (true);
+  -- after the audit:
+  drop policy "auditor reads orders" on public.orders;
+  drop owned by auditor;
+  drop role auditor;
+  ```
+
+  The connection string is passed in `AUDIT_LEDGER_URL`, never on the command line or in
+  chat. `reconciler audit` also enforces read-only on its own side: a read-only session, `BEGIN
+  READ ONLY`, a 30 s statement timeout and a 100,000-row limit.
 - **Code:** read access to the repository, including Supabase Edge Functions and API routes.
 
 Commands below use [`rg`](https://github.com/BurntSushi/ripgrep) (ripgrep), which skips
@@ -436,8 +454,22 @@ order and with the same names.
 reconciler reconcile --since 2026-11-01 --until 2026-12-01 --livemode --out-dir reports
 ```
 
-This writes a JSON file and a self-contained HTML report, and exits with code `2` when anything
-is found, so a scheduler can raise an alert. For ongoing monitoring,
+For a client's own Supabase/Postgres database (nothing deployed, read-only role from
+[Access needed](#access-needed-read-only)), map their `orders` table once and run `audit`:
+
+```bash
+export STRIPE_API_KEY=rk_live_...
+export AUDIT_LEDGER_URL='postgresql://auditor:<password>@<host>:5432/postgres?sslmode=require'
+reconciler audit --since 2026-11-01 --until 2026-12-01 --livemode \
+    --mapping client-orders.toml --out-dir reports
+```
+
+The mapping ([`examples/supabase-orders.toml`](examples/supabase-orders.toml)) names the table,
+the Stripe id and amount columns (`cents` or `major` units) and which status values mean "paid"
+and "waiting to ship".
+
+Both commands write a JSON file and a self-contained HTML report, and exit with code `2` when
+anything is found, so a scheduler can raise an alert. For ongoing monitoring,
 [`n8n/reconciliation-alert.json`](n8n/README.md) runs the same checks every morning and alerts
 Slack and email on findings. The rules shared by all six checks:
 
@@ -446,7 +478,9 @@ Slack and email on findings. The rules shared by all six checks:
   audit window plus 24 hours on each side, so orders near the edges are not reported by mistake.
 - **Store side:** orders mapped to a neutral shape (`LedgerOrder` in
   [`reconciler/domain/reconcile.py`](reconciler/domain/reconcile.py)): Stripe ids, mode, amount,
-  currency, "marked paid" and "in shipping queue".
+  currency, "marked paid" and "in shipping queue". A client's table is read by its own
+  `created_at`, with the same 24-hour margin, and a finding is reported only in the window where
+  it happened.
 - **Matching:** by Checkout Session id, then by PaymentIntent id. Live and test data are never
   compared with each other.
 - **Money:** amounts in the currency's smallest unit; an unknown amount counts as `0` at risk,
@@ -458,7 +492,11 @@ Slack and email on findings. The rules shared by all six checks:
 `test_match_by_payment_intent_when_session_missing_in_ledger`,
 `test_at_risk_is_summed_per_currency_never_across`,
 `test_one_payment_with_two_findings_is_one_affected_transaction`,
-`test_reconciliation_report_from_postgres_ledger`.
+`test_reconciliation_report_from_postgres_ledger`,
+`test_audit_of_a_foreign_ledger_matches_the_reconcile_scenario`,
+`test_foreign_ledger_connection_refuses_writes`,
+`test_ledger_margin_avoids_false_findings_at_window_edges`,
+`test_amounts_are_converted_to_minor_units_exactly`.
 
 | ID | Check | Severity | Amount at risk |
 |---|---|---|---|

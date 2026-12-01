@@ -1,0 +1,60 @@
+# Column mapping for `reconciler audit --mapping examples/supabase-orders.toml`.
+#
+# This file spells out the built-in default, which fits a typical Lovable/Supabase table:
+#
+#   create table public.orders (
+#     id                        uuid primary key default gen_random_uuid(),
+#     stripe_session_id         text,         -- cs_live_... / cs_test_...
+#     stripe_payment_intent_id  text,         -- pi_...
+#     amount                    integer,      -- cents, as Stripe sends it
+#     currency                  text default 'usd',
+#     status                    text,         -- pending | paid | shipped | delivered | ...
+#     created_at                timestamptz default now()
+#   );
+#
+# Copy it and change only what differs in the client's schema. Every key is optional; a key you
+# leave out keeps the default shown here. The audit only reads: it runs one SELECT on this table.
+
+[table]
+schema = "public"
+name = "orders"            # a view works too, e.g. one that joins a payments table
+
+[columns]
+order_id = "id"
+checkout_session_id = "stripe_session_id"         # "" if the table has no such column
+payment_intent_id = "stripe_payment_intent_id"    # "" if the table has no such column
+amount = "amount"
+currency = "currency"      # "" if the table has no currency column: [currency] default is used
+created_at = "created_at"  # timestamptz, or timestamp (read as UTC); selects the audit window
+
+[amount]
+# "cents": integers in the smallest unit, Stripe's format (1295 = $12.95, 1500 = 1500 JPY).
+# "major": numeric/decimal in whole units (12.95 = $12.95). Converted with Decimal; a value
+#          with a fraction of a cent (12.955) stops the audit instead of being rounded.
+unit = "cents"
+
+[currency]
+default = "usd"            # for rows whose currency is empty, or when there is no currency column
+
+[livemode]
+# "stripe_ids": from the Checkout Session id prefix (cs_live_ / cs_test_). An order with no
+#               session id is audited in the requested mode, so it is never silently skipped.
+# "column":     a boolean column, e.g.  source = "column"  and  column = "livemode"
+# "constant":   the whole table is one mode, e.g.  source = "constant"  and  value = true
+source = "stripe_ids"
+
+# Rules: each key is a column, each value a condition; all conditions must hold.
+#   column = ["a", "b"]       the value is one of these (strings, integers or booleans; exact match)
+#   column = "is null"        the value is NULL ("is not null" also works)
+# A rule section here replaces the default rule entirely.
+
+# Orders the store considers paid. Paid orders with no paid Stripe payment are reported.
+[claims_paid]
+status = ["paid", "shipped", "delivered", "completed"]
+
+# Orders that will be shipped unless someone stops them. Refunded or unpaid ones are Critical.
+# If shipping is tracked in its own column, combine conditions, for example:
+#   status = ["paid"]
+#   shipped_at = "is null"
+[in_fulfillment_queue]
+status = ["paid"]

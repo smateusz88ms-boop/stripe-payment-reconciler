@@ -13,7 +13,11 @@ from reconciler.domain.reconcile import (
     affected_transactions,
     reconcile,
 )
-from reconciler.services.reconciliation import ReconciliationReport, ReconciliationService
+from reconciler.services.reconciliation import (
+    ReconciliationReport,
+    ReconciliationService,
+    TransactionLedgerSource,
+)
 from reconciler.services.webhooks import WebhookService
 from tests import factories as f
 from tests.fakes import InMemoryTransactionFactory
@@ -129,7 +133,7 @@ def test_lost_webhook_is_found_by_reconciliation(store: InMemoryTransactionFacto
         for s in (delivered, lost)
     ]
     service = ReconciliationService(
-        store,
+        TransactionLedgerSource(store),
         lambda created_from, created_to: [
             p for p in stripe_side if created_from <= p.created <= created_to
         ],
@@ -152,7 +156,7 @@ def test_lost_webhook_is_found_by_reconciliation(store: InMemoryTransactionFacto
 
 
 def test_service_rejects_naive_or_inverted_window(store: InMemoryTransactionFactory) -> None:
-    service = ReconciliationService(store, lambda a, b: [])
+    service = ReconciliationService(TransactionLedgerSource(store), lambda a, b: [])
     aware = datetime.fromtimestamp(f.NOW, UTC)
     with pytest.raises(ValueError):
         service.run(datetime(2025, 1, 1), aware, livemode=True)

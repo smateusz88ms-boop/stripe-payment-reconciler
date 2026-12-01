@@ -107,6 +107,53 @@ Amounts at risk are totalled per currency and never added across currencies. Lin
 payment in the Stripe Dashboard, under `/test/` for test-mode reports. Set `REPORT_BUSINESS_NAME`
 to put the store's name on the report.
 
+## Auditing a client's database
+
+`reconciler audit` runs the same six checks against a client's own Supabase/Postgres orders
+table, without deploying anything. It only reads, and writes the same JSON and HTML report
+(`audit-<timestamp>.*`). It needs a Stripe key and a database URL, nothing else.
+
+```bash
+export STRIPE_API_KEY=rk_live_...     # restricted key, read-only
+export AUDIT_LEDGER_URL='postgresql://auditor:<password>@<host>:5432/postgres?sslmode=require'
+reconciler audit --since 2026-11-01 --until 2026-12-01 --livemode \
+    --mapping examples/supabase-orders.toml --out-dir reports
+```
+
+- **Mapping.** Without `--mapping`, the audit expects a typical Lovable/Supabase table
+  (`public.orders` with `stripe_session_id`, `amount` in cents, `status`, `created_at`).
+  [`examples/supabase-orders.toml`](examples/supabase-orders.toml) documents every option:
+  schema and table, column names, amounts in `cents` or `major` units (converted with `Decimal`),
+  and which `status` values mean "paid" or "waiting to ship". The rules are not SQL: just
+  `column = ["value", ...]`, `"is null"` or `"is not null"`, combined with AND.
+- **Read-only, twice.** The session has `default_transaction_read_only = on` and every query
+  runs in `BEGIN READ ONLY`. There is one parameterized `SELECT`, table and column names are
+  quoted identifiers, `statement_timeout` is 30 s, and a window with more than 100,000 orders
+  stops with a clear error.
+- **Secrets.** Use `AUDIT_LEDGER_URL` rather than `--ledger-url` (the flag wins if both are
+  given) so the password stays out of shell history. URL parameters such as `sslmode=require`
+  are kept. The password is masked in all output. A full `sk_live_` key works but prints a
+  warning; a test key in a `--livemode` audit (or the reverse) is refused.
+- **Window edges.** A client's `created_at` is not Stripe's timestamp, so orders are read with
+  the same 24-hour margin as Stripe. A finding is reported only in the window where it happened.
+
+Give the audit its own Postgres role, read-only on the orders table. If the table has row level
+security (Supabase tables should, see
+[A4](AUDIT_CHECKLIST.md#a4-supabase-rls-blocks-client-writes-to-orders-and-payments)), the role
+also needs a select policy. Without one it sees an empty table, so every payment would be
+reported as "Paid but no order". The CLI warns when that happens.
+
+```sql
+create role auditor with login password '<long random password>';
+grant usage on schema public to auditor;
+grant select on public.orders to auditor;
+create policy "auditor reads orders" on public.orders for select to auditor using (true);
+-- after the audit:
+drop policy "auditor reads orders" on public.orders;
+drop owned by auditor;
+drop role auditor;
+```
+
 ## n8n workflows
 
 [`n8n/`](n8n/) has two importable workflows, verified on `n8nio/n8n:2.49.9`:
@@ -136,6 +183,8 @@ renamed or removed; `tests/test_audit_checklist.py` does the same for
 [AUDIT_CHECKLIST.md](AUDIT_CHECKLIST.md) and checks its Part B against the report template.
 `tests/test_n8n_workflows.py` checks the n8n exports: valid graphs, no secrets or private URLs,
 every HTTP call matches a FastAPI route, and alert wording matches the report.
+`reconciler audit` is tested against a Supabase-like table in its own schema: same findings as
+`reconcile` on the same data, writes refused, row limit, timeout, hostile identifiers and ids.
 
 Webhook payloads in the tests are synthetic: `tests/factories.py` builds them by hand following
 Stripe's API reference and signs them with Stripe's documented v1 scheme. They are not recordings

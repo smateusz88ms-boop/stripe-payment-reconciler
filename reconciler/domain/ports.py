@@ -8,7 +8,7 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from reconciler.domain.models import Order, StripeEvent
-from reconciler.domain.reconcile import StripePayment
+from reconciler.domain.reconcile import LedgerOrder, StripePayment
 
 
 class Transaction(Protocol):
@@ -37,3 +37,11 @@ class TransactionFactory(Protocol):
 
 class PaymentsSource(Protocol):
     def __call__(self, created_from: int, created_to: int) -> Iterable[StripePayment]: ...
+
+
+class LedgerSource(Protocol):
+    def __call__(self, created_from: int, created_to: int, livemode: bool) -> list[LedgerOrder]:
+        """Orders created in [created_from, created_to] (unix seconds), mapped to `LedgerOrder`.
+
+        Implementations: our own orders table (`TransactionLedgerSource`) and a client's
+        database read through a column mapping (`ForeignLedgerSource`)."""

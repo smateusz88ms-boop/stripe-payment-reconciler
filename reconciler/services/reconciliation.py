@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from reconciler.domain.models import Order, PaymentState
-from reconciler.domain.ports import PaymentsSource, TransactionFactory
+from reconciler.domain.ports import LedgerSource, PaymentsSource, TransactionFactory
 from reconciler.domain.reconcile import (
     Finding,
     FindingKind,
@@ -187,20 +187,48 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+class TransactionLedgerSource:
+    """Our own orders table, read through the same transaction port the webhook pipeline uses.
+
+    Orders are selected by the Stripe `created` timestamp stored on them, so the ledger window
+    and the Stripe window use the same clock."""
+
+    def __init__(self, transaction_factory: TransactionFactory) -> None:
+        self._transaction = transaction_factory
+
+    def __call__(self, created_from: int, created_to: int, livemode: bool) -> list[LedgerOrder]:
+        with self._transaction() as tx:
+            orders = tx.list_orders_by_stripe_created(livemode, created_from, created_to)
+        return [to_ledger_order(o) for o in orders]
+
+
 class ReconciliationService:
+    """Fetches both sides for a window and builds the report.
+
+    `ledger_margin_seconds` widens the ledger read the same way Stripe's read is widened. Use it
+    for ledgers whose timestamp is not Stripe's (a client's `created_at` can be minutes or hours
+    away from the Checkout Session's `created`). With a margin, orders outside the window are
+    used only for matching, and a finding is reported only if it happened inside the window
+    (`Finding.occurred_at`), so adjacent windows never report the same finding twice.
+    """
+
     def __init__(
         self,
-        transaction_factory: TransactionFactory,
+        ledger_source: LedgerSource,
         payments_source: PaymentsSource,
         margin_seconds: int = DEFAULT_MARGIN_SECONDS,
         clock: Callable[[], datetime] = _utcnow,
         business_name: str | None = None,
+        ledger_margin_seconds: int = 0,
     ) -> None:
-        self._transaction = transaction_factory
+        if ledger_margin_seconds < 0 or margin_seconds < 0:
+            raise ValueError("Margins must not be negative")
+        self._ledger = ledger_source
         self._payments = payments_source
         self._margin = margin_seconds
         self._clock = clock
         self._business_name = business_name
+        self._ledger_margin = ledger_margin_seconds
 
     def run(
         self, window_start: datetime, window_end: datetime, livemode: bool
@@ -215,20 +243,29 @@ class ReconciliationService:
 
         # Stripe side is fetched with a margin so edge orders are not reported as orphans.
         payments = list(self._payments(start - self._margin, end + self._margin))
-        with self._transaction() as tx:
-            orders = tx.list_orders_by_stripe_created(livemode, start, end)
-        ledger = [to_ledger_order(o) for o in orders]
+        lm = self._ledger_margin
+        ledger = list(self._ledger(start - lm, end + lm, livemode))
 
         findings = reconcile(
             payments, ledger, livemode=livemode, window_start=start, window_end=end
         )
+        orders_checked = len(ledger)
+        if lm:
+            findings = [
+                f for f in findings if f.occurred_at is None or start <= f.occurred_at <= end
+            ]
+            orders_checked = sum(
+                1
+                for o in ledger
+                if o.livemode == livemode and (o.created is None or start <= o.created <= end)
+            )
         return ReconciliationReport.build(
             generated_at=self._clock(),
             livemode=livemode,
             window_start=window_start,
             window_end=window_end,
             stripe_payments=payments,
-            ledger_orders_checked=len(ledger),
+            ledger_orders_checked=orders_checked,
             findings=findings,
             business_name=self._business_name,
         )

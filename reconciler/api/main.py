@@ -27,7 +27,7 @@ from reconciler.domain.ports import PaymentsSource, TransactionFactory
 from reconciler.domain.state_machine import fulfillment_block_reason
 from reconciler.reporting import render_html
 from reconciler.services.fulfillment import FulfillmentService
-from reconciler.services.reconciliation import ReconciliationService
+from reconciler.services.reconciliation import ReconciliationService, TransactionLedgerSource
 from reconciler.services.webhooks import WebhookService
 
 logger = logging.getLogger(__name__)
@@ -118,7 +118,9 @@ def create_app(
         app.state.fulfillment = FulfillmentService(factory)
         app.state.reconciliation = (
             ReconciliationService(
-                factory, source, business_name=resolved_settings.report_business_name
+                TransactionLedgerSource(factory),
+                source,
+                business_name=resolved_settings.report_business_name,
             )
             if source is not None
             else None

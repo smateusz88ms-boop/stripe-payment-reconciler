@@ -8,32 +8,13 @@ from importlib import resources
 
 from jinja2 import Environment, select_autoescape
 
+# Currency lists are re-exported: tests compare the n8n workflow's JS copies against them.
+from reconciler.domain.currency import THREE_DECIMAL_CURRENCIES as THREE_DECIMAL_CURRENCIES
+from reconciler.domain.currency import ZERO_DECIMAL_CURRENCIES as ZERO_DECIMAL_CURRENCIES
+from reconciler.domain.currency import minor_unit_digits
 from reconciler.services.reconciliation import UNKNOWN_CURRENCY, ReconciliationReport
 from reconciler.stripe_links import dashboard_base
 
-# Stripe amounts are in the currency's smallest unit; these currencies have no or three decimals.
-# https://docs.stripe.com/currencies#zero-decimal
-ZERO_DECIMAL_CURRENCIES = frozenset(
-    [
-        "bif",
-        "clp",
-        "djf",
-        "gnf",
-        "jpy",
-        "kmf",
-        "krw",
-        "mga",
-        "pyg",
-        "rwf",
-        "ugx",
-        "vnd",
-        "vuv",
-        "xaf",
-        "xof",
-        "xpf",
-    ]
-)
-THREE_DECIMAL_CURRENCIES = frozenset(["bhd", "jod", "kwd", "omr", "tnd"])
 CURRENCY_SYMBOLS = {"usd": "$", "eur": "€", "gbp": "£"}
 # Shown as "$0.00" when nothing is at risk and the report therefore has no currency of its own.
 EMPTY_TOTAL_CURRENCY = "usd"
@@ -46,9 +27,7 @@ def format_money(amount: int | None, currency: str | None, *, signed: bool = Fal
     if amount is None:
         return "—"
     code = (currency or "").lower()
-    decimals = (
-        0 if code in ZERO_DECIMAL_CURRENCIES else 3 if code in THREE_DECIMAL_CURRENCIES else 2
-    )
+    decimals = minor_unit_digits(code)
     number = f"{Decimal(abs(amount)).scaleb(-decimals):,.{decimals}f}"
     sign = "-" if amount < 0 else "+" if signed and amount > 0 else ""
     symbol = CURRENCY_SYMBOLS.get(code)
