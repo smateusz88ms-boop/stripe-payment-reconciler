@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 
@@ -92,6 +92,13 @@ class Finding:
     - DUPLICATE_ORDER: the payment amount times the number of extra orders;
     - AMOUNT_MISMATCH: the absolute difference between Stripe and the ledger.
     Unknown amounts count as 0, never as a guess.
+
+    When one transaction or order has several findings, `dedupe_at_risk` keeps the amount on
+    the most severe one and sets `at_risk_counted_in` (with `amount_at_risk` 0) on the others,
+    so totals never count the same money twice.
+
+    `payment_intent_id` is Stripe's PaymentIntent when Stripe has one, otherwise the one the
+    ledger recorded: it is what Dashboard links are built from.
     """
 
     kind: FindingKind
@@ -105,6 +112,7 @@ class Finding:
     ledger_amount: int | None = None
     amount_refunded: int = 0
     occurred_at: int | None = None
+    at_risk_counted_in: FindingKind | None = None
 
     @property
     def severity(self) -> Severity:
@@ -166,11 +174,18 @@ def reconcile(
 
     findings: list[Finding] = []
     confirmed_paid_order_ids: set[str] = set()
+    # Already reported as UNPAID_IN_QUEUE (critical); not reported again as ORPHAN_ORDER.
+    unpaid_queued_order_ids: set[str] = set()
+    intent_by_session = {
+        p.checkout_session_id: p.payment_intent_id for p in payments if p.payment_intent_id
+    }
 
     for payment in sorted(payments, key=lambda p: (p.created, p.checkout_session_id)):
         matches = _matching_orders(payment, by_session, by_intent)
         ids = tuple(o.order_id for o in matches)
         in_window = window_start <= payment.created <= window_end
+        # PaymentIntent for links: Stripe's, else the order's own, else one a sibling recorded.
+        ledger_intent = next((o.payment_intent_id for o in matches if o.payment_intent_id), None)
 
         if not payment.paid:
             for order in matches:
@@ -179,7 +194,7 @@ def reconcile(
                         Finding(
                             FindingKind.UNPAID_IN_QUEUE,
                             payment.checkout_session_id,
-                            payment.payment_intent_id,
+                            payment.payment_intent_id or order.payment_intent_id or ledger_intent,
                             (order.order_id,),
                             "Stripe reports the session as unpaid, ledger queues it for shipping",
                             amount_at_risk=_first_known(order.amount_total, payment.amount_total),
@@ -189,6 +204,7 @@ def reconcile(
                             occurred_at=payment.created,
                         )
                     )
+                    unpaid_queued_order_ids.add(order.order_id)
             continue
 
         confirmed_paid_order_ids.update(ids)
@@ -216,7 +232,7 @@ def reconcile(
                 Finding(
                     FindingKind.DUPLICATE_ORDER,
                     payment.checkout_session_id,
-                    payment.payment_intent_id,
+                    payment.payment_intent_id or ledger_intent,
                     ids,
                     f"{len(matches)} ledger orders for one payment",
                     amount_at_risk=_first_known(payment.amount_total) * (len(matches) - 1),
@@ -229,6 +245,7 @@ def reconcile(
 
         for order in matches:
             currency = _currency(payment.currency, order.currency)
+            intent = payment.payment_intent_id or order.payment_intent_id or ledger_intent
             if (
                 payment.amount_total is not None
                 and order.amount_total is not None
@@ -238,7 +255,7 @@ def reconcile(
                     Finding(
                         FindingKind.AMOUNT_MISMATCH,
                         payment.checkout_session_id,
-                        payment.payment_intent_id,
+                        intent,
                         (order.order_id,),
                         f"Stripe {payment.amount_total} vs ledger {order.amount_total}",
                         amount_at_risk=abs(payment.amount_total - order.amount_total),
@@ -254,7 +271,7 @@ def reconcile(
                     Finding(
                         FindingKind.REFUNDED_IN_QUEUE,
                         payment.checkout_session_id,
-                        payment.payment_intent_id,
+                        intent,
                         (order.order_id,),
                         "Fully refunded in Stripe, still queued for shipping",
                         amount_at_risk=_first_known(order.amount_total, payment.amount_total),
@@ -267,12 +284,17 @@ def reconcile(
                 )
 
     for order in sorted(orders, key=lambda o: o.order_id):
-        if order.claims_paid and order.order_id not in confirmed_paid_order_ids:
+        if (
+            order.claims_paid
+            and order.order_id not in confirmed_paid_order_ids
+            and order.order_id not in unpaid_queued_order_ids
+        ):
             findings.append(
                 Finding(
                     FindingKind.ORPHAN_ORDER,
                     order.checkout_session_id,
-                    order.payment_intent_id,
+                    order.payment_intent_id
+                    or intent_by_session.get(order.checkout_session_id or ""),
                     (order.order_id,),
                     "Ledger marks order as paid, Stripe has no matching paid session",
                     amount_at_risk=_first_known(order.amount_total),
@@ -287,12 +309,15 @@ def reconcile(
 
 def transaction_key(finding: Finding, session_by_intent: Mapping[str, str]) -> str:
     """Identifies the transaction a finding belongs to: one Stripe Checkout Session, or, for an
-    order that points to nothing Stripe knows about, that order's own Stripe ids or order id."""
+    order that points to nothing Stripe knows about, that order's own Stripe ids or order id.
+
+    The finding's own session comes first: its `payment_intent_id` may come from the ledger and
+    belong to another session, and is used only when the finding has no session."""
     intent = finding.payment_intent_id
-    if intent is not None and intent in session_by_intent:
-        return f"cs:{session_by_intent[intent]}"
     if finding.checkout_session_id:
         return f"cs:{finding.checkout_session_id}"
+    if intent is not None and intent in session_by_intent:
+        return f"cs:{session_by_intent[intent]}"
     if intent:
         return f"pi:{intent}"
     return f"order:{finding.order_ids[0]}" if finding.order_ids else "order:?"
@@ -313,3 +338,57 @@ def affected_transactions(
         if current is None or finding.severity.rank < current.rank:
             worst[key] = finding.severity
     return worst
+
+
+def dedupe_at_risk(
+    findings: Iterable[Finding], stripe_payments: Iterable[StripePayment]
+) -> list[Finding]:
+    """Counts the money of each transaction and each order once.
+
+    Findings that share a transaction (`transaction_key`) or an order id form one group, linked
+    transitively. In each group only the most severe finding with a known amount (the largest
+    on a tie) keeps `amount_at_risk`; the others keep their facts, get `amount_at_risk` 0 and
+    name the finding that carries the amount. Example: a fully refunded payment with two queued
+    orders yields DUPLICATE_ORDER plus two REFUNDED_IN_QUEUE findings, but at most the value of
+    one order is counted, under Critical. Order is preserved."""
+    findings = list(findings)
+    session_by_intent = {
+        p.payment_intent_id: p.checkout_session_id for p in stripe_payments if p.payment_intent_id
+    }
+    parent = list(range(len(findings)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    owner: dict[str, int] = {}
+    for i, finding in enumerate(findings):
+        keys = {transaction_key(finding, session_by_intent)}
+        keys.update(f"order:{order_id}" for order_id in finding.order_ids)
+        for key in keys:
+            if key in owner:
+                parent[root(i)] = root(owner[key])
+            else:
+                owner[key] = i
+
+    carrier: dict[int, int] = {}
+    for i, finding in enumerate(findings):
+        if not finding.amount_at_risk:
+            continue
+        group = root(i)
+        best = carrier.get(group)
+        if best is None or (finding.severity.rank, -finding.amount_at_risk) < (
+            findings[best].severity.rank,
+            -findings[best].amount_at_risk,
+        ):
+            carrier[group] = i
+
+    result: list[Finding] = []
+    for i, finding in enumerate(findings):
+        best = carrier.get(root(i))
+        if finding.amount_at_risk and best is not None and best != i:
+            finding = replace(finding, amount_at_risk=0, at_risk_counted_in=findings[best].kind)
+        result.append(finding)
+    return result

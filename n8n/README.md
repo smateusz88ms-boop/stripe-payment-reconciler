@@ -73,8 +73,9 @@ does not offer environment variables, so the shipped workflows use the Settings 
    Live or test mode follows the reconciler's `RECONCILE_LIVEMODE`.
 2. If `ok` is `true`, the run ends quietly.
 3. Otherwise **Build alert** writes the Slack message: issue count and amount at risk, counts and
-   amounts per severity, the advice for the worst severity, and the first five findings with
-   Stripe Dashboard links. Severity labels, finding titles and money formatting match the HTML
+   amounts per severity, the advice for the worst severity, and the first five findings, each
+   linked to its payment in the Stripe Dashboard (a checkout with no payment is shown by its
+   `cs_…` id, unlinked). Severity labels, finding titles and money formatting match the HTML
    report.
 4. The HTML report for the same window and mode is downloaded and emailed as
    `stripe-reconciliation-<date>-live.html`, with a summary table in the email body. This is a
@@ -95,7 +96,7 @@ only lists live, paid, not refunded orders with a shipping address. For each ord
 | Status | Meaning | What happens |
 |---|---|---|
 | `2xx` | Order marked fulfilled | Nothing else; it leaves the queue. |
-| `409 Conflict` | A refund, dispute or other change landed after the queue was read (or the order is already fulfilled) | Urgent Slack alert: **"Stop this shipment"**, with the reason returned by the API, the amount and a Stripe Dashboard link. The order is not marked fulfilled. |
+| `409 Conflict` | A refund, dispute or other change landed after the queue was read (or the order is already fulfilled) | Urgent Slack alert: **"Stop this shipment"**, with the reason returned by the API, the amount and a link to the payment in the Stripe Dashboard (`/test/` for test-mode orders). The order is not marked fulfilled. |
 | anything else | The update failed (`401`, `404`, `5xx`) | Slack alert. The order stays in the queue and is handed to the warehouse again on the next run, so fix the cause or hold it there. |
 
 Make your warehouse step safe to repeat for the same order id: a failed update or an overlapping

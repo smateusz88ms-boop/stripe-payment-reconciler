@@ -488,12 +488,21 @@ Slack and email on findings. The rules shared by all six checks:
 - **Money:** amounts in the currency's smallest unit; an unknown amount counts as `0` at risk,
   never as a guess. Totals are kept per currency and never added across currencies.
 - **Counting:** one transaction is one Checkout Session, or one store order Stripe has never seen.
-  A transaction with several findings is counted once, at its worst severity.
+  A transaction with several findings is counted once, at its worst severity. So is its money:
+  when findings share a transaction or an order, the amount at risk is counted under the most
+  severe one, and the others say where it was counted.
+- **Links:** each finding links to its payment in the Stripe Dashboard (`/payments/pi_…`,
+  `/test/payments/pi_…` in test mode), using Stripe's PaymentIntent or the one the store
+  recorded. A checkout that never created a payment is listed by its `cs_…` id, without a link:
+  Dashboard search does not find Checkout Session ids.
 
 **In this repo:** `test_other_mode_ignored`,
 `test_match_by_payment_intent_when_session_missing_in_ledger`,
 `test_at_risk_is_summed_per_currency_never_across`,
 `test_one_payment_with_two_findings_is_one_affected_transaction`,
+`test_no_transaction_or_order_is_counted_twice_in_total_at_risk`,
+`test_refunded_payment_with_two_queued_orders_counts_one_order`,
+`test_finding_links_to_payment_only`,
 `test_reconciliation_report_from_postgres_ledger`,
 `test_audit_of_a_foreign_ledger_matches_the_reconcile_scenario`,
 `test_foreign_ledger_connection_refuses_writes`,
@@ -546,7 +555,8 @@ payment link from Stripe and release the order only after the payment succeeds. 
 [A4](#a4-supabase-rls-blocks-client-writes-to-orders-and-payments).
 
 **In this repo:** `test_unpaid_session_in_queue_detected`, `test_unpaid_session_mapped_as_unpaid`,
-`test_unpaid_in_queue_risks_order_value_and_falls_back_to_stripe_amount`.
+`test_unpaid_in_queue_risks_order_value_and_falls_back_to_stripe_amount`,
+`test_unpaid_order_in_queue_is_counted_once_not_also_as_orphan`.
 
 ### B3. Paid but no order
 
@@ -609,7 +619,8 @@ on every order, after discounts, tax and shipping. Root cause:
 **What we check.** Marked paid in the store, no completed payment in Stripe.
 
 **How we verify.** Every order marked paid must match a paid session. An order that matches none
-is a finding.
+is a finding, unless it is already reported under [B2](#b2-unpaid-orders-waiting-to-ship)
+(unpaid and in the shipping queue).
 
 **Red flag.** A finding with no explanation. It can be legitimate (an invoice, cash, a free
 replacement), but it often means orders are created on the success page or written from the
@@ -623,7 +634,8 @@ that in the store. If not, mark it unpaid. Root causes:
 [A4](#a4-supabase-rls-blocks-client-writes-to-orders-and-payments).
 
 **In this repo:** `test_orphan_order_detected`,
-`test_orphan_order_uses_order_amount_currency_and_date`.
+`test_orphan_order_uses_order_amount_currency_and_date`,
+`test_unpaid_session_not_queued_is_still_an_orphan`.
 
 ---
 
@@ -635,8 +647,8 @@ that in the store. If not, mark it unpaid. Root causes:
 ### What the client receives
 
 1. **Reconciliation report** (HTML, prints to a US Letter PDF): verdict, amount at risk,
-   findings grouped by severity with a recommended action and a Stripe Dashboard link for each,
-   and the six checks performed. A JSON copy goes to the developer.
+   findings grouped by severity with a recommended action and a link to each payment in the
+   Stripe Dashboard, and the six checks performed. A JSON copy goes to the developer.
 2. **Prioritized fix list**: every Part A and Part B finding, ordered by severity, each with its
    evidence (file and line, query output, or Dashboard path) and a concrete fix.
 3. **Re-run after fixes**: the same reconciliation over the same window, expected to read

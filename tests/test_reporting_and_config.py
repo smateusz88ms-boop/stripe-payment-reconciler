@@ -141,7 +141,11 @@ def test_full_report_groups_findings_by_severity() -> None:
     assert "Your store recorded $10.00 more than Stripe actually charged." in html
     assert "your store has 2 orders for that payment" in html
     assert 'href="https://dashboard.stripe.com/payments/pi_ref"' in html
-    assert 'href="https://dashboard.stripe.com/search?query=cs_unpaid"' in html
+    # The unpaid checkout has no PaymentIntent anywhere: its id is shown as text, never linked.
+    assert "cs_unpaid" in html
+    assert "/search" not in html
+    assert "Find checkout" not in html
+    assert html.count("View payment in Stripe") == 4
     assert html.count("Recommended action") == len(rep.findings) == 6
     assert "/test/" not in html
 

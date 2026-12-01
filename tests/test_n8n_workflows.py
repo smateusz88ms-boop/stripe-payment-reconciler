@@ -308,3 +308,100 @@ def test_readme_pins_verified_n8n_version() -> None:
     assert re.search(r"n8nio/n8n:\d+\.\d+\.\d+\b", readme)
     for name in EXPECTED_FILES:
         assert name in readme
+
+
+def _run_code_node(code: str, globals_js: str) -> Any:
+    node = shutil.which("node")
+    assert node is not None
+    script = (
+        f"{globals_js}\nconst __out = (() => {{\n{code}\n}})();\n"
+        "console.log(JSON.stringify(__out));"
+    )
+    # The script is built from this repository's own workflow file, not from outside input.
+    result = subprocess.run(  # noqa: S603
+        [node, "-e", script], capture_output=True, text=True, check=True, timeout=30
+    )
+    return json.loads(result.stdout)
+
+
+def test_workflows_never_link_to_dashboard_search() -> None:
+    for name in EXPECTED_FILES:
+        assert "/search" not in (N8N_DIR / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+def test_alert_links_payments_and_shows_session_only_ids_as_text() -> None:
+    report = {
+        "livemode": False,
+        "window_start": "2026-11-30T00:00:00+00:00",
+        "window_end": "2026-12-01T00:00:00+00:00",
+        "severity_counts": {"critical": 1, "high": 1},
+        "at_risk_total": {"usd": 5900},
+        "at_risk_by_severity": {"critical": {"usd": 4500}, "high": {"usd": 1400}},
+        "transactions_checked": 4,
+        "reconciled_transactions": 2,
+        "health_percent": 50.0,
+        "findings": [
+            {
+                "kind": "unpaid_in_queue",
+                "severity": "critical",
+                "checkout_session_id": "cs_test_only",
+                "payment_intent_id": None,
+                "order_ids": ["o1"],
+                "dashboard_url": None,
+                "amount_at_risk": 4500,
+                "currency": "usd",
+            },
+            {
+                "kind": "missing_order",
+                "severity": "high",
+                "checkout_session_id": "cs_test_paid",
+                "payment_intent_id": "pi_paid",
+                "order_ids": [],
+                "dashboard_url": "https://dashboard.stripe.com/test/payments/pi_paid",
+                "amount_at_risk": 1400,
+                "currency": "usd",
+            },
+        ],
+    }
+    code = _code(_load("reconciliation-alert.json"), "Build alert")
+    (item,) = _run_code_node(
+        code, f"const $input = {{ first: () => ({{ json: {json.dumps(report)} }}) }};"
+    )
+    slack, email = item["json"]["slackText"], item["json"]["emailHtml"]
+    assert "<https://dashboard.stripe.com/test/payments/pi_paid|pi_paid>" in slack
+    assert "`cs_test_only`" in slack
+    assert '<a href="https://dashboard.stripe.com/test/payments/pi_paid">pi_paid</a>' in email
+    assert "cs_test_only</td>" in email and 'href="https://dashboard.stripe.com/test/s' not in email
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        (
+            {"livemode": False, "payment_intent_id": "pi_t", "checkout_session_id": "cs_t"},
+            "<https://dashboard.stripe.com/test/payments/pi_t|pi_t>",
+        ),
+        (
+            {"livemode": True, "payment_intent_id": "pi_l", "checkout_session_id": "cs_l"},
+            "<https://dashboard.stripe.com/payments/pi_l|pi_l>",
+        ),
+        (
+            {"livemode": False, "payment_intent_id": None, "checkout_session_id": "cs_only"},
+            "Stripe payment `cs_only`",
+        ),
+    ],
+)
+def test_fulfillment_alert_links_payment_in_the_orders_mode(
+    order: dict[str, Any], expected: str
+) -> None:
+    order = {"id": "ord-1", "amount_total": 4500, "currency": "usd", **order}
+    response = {"statusCode": 409, "body": {"detail": "Order was refunded"}}
+    code = _code(_load("fulfillment-ready.json"), "Build Slack alert")
+    out = _run_code_node(
+        code,
+        f"const $ = () => ({{ item: {{ json: {json.dumps(order)} }} }});\n"
+        f"const $input = {{ item: {{ json: {json.dumps(response)} }} }};",
+    )
+    assert expected in out["json"]["slackText"]

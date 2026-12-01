@@ -102,7 +102,36 @@ def test_partially_refunded_payment_in_queue_is_fine() -> None:
 
 def test_unpaid_session_in_queue_detected() -> None:
     findings = run([payment(paid=False)], [ledger(claims_paid=True, queued=True)])
-    assert kinds(findings) == [FindingKind.UNPAID_IN_QUEUE, FindingKind.ORPHAN_ORDER]
+    # Not also reported as ORPHAN_ORDER: the critical finding already covers this order.
+    assert kinds(findings) == [FindingKind.UNPAID_IN_QUEUE]
+
+
+def test_unpaid_session_not_queued_is_still_an_orphan() -> None:
+    findings = run([payment(paid=False)], [ledger(claims_paid=True, queued=False)])
+    assert kinds(findings) == [FindingKind.ORPHAN_ORDER]
+
+
+def test_unpaid_in_queue_links_to_the_ledgers_payment_intent() -> None:
+    (finding,) = run([payment(intent=None, paid=False)], [ledger(intent="pi_ledger")])
+    assert finding.kind is FindingKind.UNPAID_IN_QUEUE
+    assert finding.payment_intent_id == "pi_ledger"
+
+
+def test_paid_findings_prefer_stripes_payment_intent_then_the_ledgers() -> None:
+    findings = run(
+        [payment(intent=None, amount=1000, refunded=1000)],
+        [ledger(intent="pi_ledger", amount=900), ledger("o2", intent=None, amount=1000)],
+    )
+    assert {x.payment_intent_id for x in findings} == {"pi_ledger"}
+    findings = run([payment(amount=1000)], [ledger(intent="pi_other", amount=900)])
+    assert [x.payment_intent_id for x in findings] == ["pi_1"]
+
+
+def test_orphan_takes_payment_intent_from_stripe_session_when_ledger_has_none() -> None:
+    findings = run([payment(paid=False)], [ledger(intent=None, queued=False)])
+    assert [(x.kind, x.payment_intent_id) for x in findings] == [(FindingKind.ORPHAN_ORDER, "pi_1")]
+    findings = run([payment(intent=None, paid=False)], [ledger(intent=None, queued=False)])
+    assert findings[0].payment_intent_id is None
 
 
 def test_orphan_order_detected() -> None:
@@ -248,9 +277,9 @@ def test_currency_prefers_stripe_and_falls_back_to_ledger() -> None:
 
 
 def test_one_payment_with_two_findings_is_one_affected_transaction() -> None:
-    payments = [payment(paid=False)]
-    findings = run(payments, [ledger(claims_paid=True, queued=True)])
-    assert kinds(findings) == [FindingKind.UNPAID_IN_QUEUE, FindingKind.ORPHAN_ORDER]
+    payments = [payment(amount=1000, refunded=1000)]
+    findings = run(payments, [ledger(amount=900)])
+    assert kinds(findings) == [FindingKind.AMOUNT_MISMATCH, FindingKind.REFUNDED_IN_QUEUE]
     assert affected_transactions(findings, payments) == {"cs:cs_1": Severity.CRITICAL}
 
 

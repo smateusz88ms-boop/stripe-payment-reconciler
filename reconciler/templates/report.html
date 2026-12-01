@@ -255,6 +255,7 @@ main { padding-bottom: 56px; }
 .risk { text-align: right; display: grid; gap: 1px; }
 .risk-label { font-size: 11px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .risk-amt { font-size: 23px; font-weight: 720; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--c); }
+.risk-amt.is-zero { font-size: 15px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
 .risk-basis { font-size: 12.5px; color: var(--muted); }
 
 .facts {
@@ -649,7 +650,7 @@ main { padding-bottom: 56px; }
   <div class="section-head">
     <div>
       <h2>Issues to fix</h2>
-      <p>Sorted by how much damage each one can do. Every issue links to Stripe where an id is known.</p>
+      <p>Sorted by how much damage each one can do. Every issue links to its payment in Stripe when Stripe has one.</p>
     </div>
     <nav class="jump" aria-label="Jump to severity">
       {%- for key in present %}
@@ -685,7 +686,11 @@ main { padding-bottom: 56px; }
           <p>{{ k.explain }}</p>
           {%- endif %}
         </div>
+        {%- if f.at_risk_counted_in %}
+        <div class="risk"><span class="risk-label">At risk</span><span class="risk-amt is-zero">Counted once</span><span class="risk-basis">Included in “{{ KIND[f.at_risk_counted_in].title }}” for this payment</span></div>
+        {%- else %}
         <div class="risk"><span class="risk-label">At risk</span><span class="risk-amt">{{ f.amount_at_risk | money(cur) }}</span><span class="risk-basis">{{ k.basis }}</span></div>
+        {%- endif %}
       </div>
       <dl class="facts">
         {%- if f.kind == "refunded_in_queue" %}
@@ -738,7 +743,7 @@ main { padding-bottom: 56px; }
           <p>{{ k.action }}</p>
         </div>
         {%- if f.dashboard_url %}
-        <a class="btn" href="{{ f.dashboard_url }}" target="_blank" rel="noopener">{{ "View payment in Stripe" if f.payment_intent_id else "Find checkout in Stripe" }}{{ icon("external") }}</a>
+        <a class="btn" href="{{ f.dashboard_url }}" target="_blank" rel="noopener">View payment in Stripe{{ icon("external") }}</a>
         {%- endif %}
       </div>
     </article>
@@ -779,6 +784,7 @@ main { padding-bottom: 56px; }
           <li><strong>Duplicate orders:</strong> the value of each extra order.</li>
           <li><strong>Mismatched totals:</strong> the difference between Stripe and your store.</li>
           <li><strong>Paid orders without a payment:</strong> the order value in your store.</li>
+          <li><strong>Several issues on one payment or order:</strong> its money is counted once, under the most severe issue.</li>
         </ul>
       </div>
       <div>

@@ -104,9 +104,16 @@ action:
 | Medium | order total differs from the Stripe charge | the difference |
 | Low | order marked paid with no Stripe payment | order value |
 
-Amounts at risk are totalled per currency and never added across currencies. Links open the
-payment in the Stripe Dashboard, under `/test/` for test-mode reports. Set `REPORT_BUSINESS_NAME`
-to put the store's name on the report.
+Amounts at risk are totalled per currency and never added across currencies. A payment or order
+with several findings is counted once, under its most severe finding; the other findings name
+where the amount was counted. An unpaid order in the shipping queue is reported as critical
+only, not again as an order without a payment.
+
+Links open the payment (`/payments/pi_…`) in the Stripe Dashboard, under `/test/` for test-mode
+reports, using Stripe's PaymentIntent or, when Stripe has none, the one the store recorded. A
+checkout that never created a payment is listed by its `cs_…` id without a link: Dashboard
+search does not find Checkout Session ids. Set `REPORT_BUSINESS_NAME` to put the store's name on
+the report.
 
 ## Auditing a client's database
 
@@ -202,7 +209,7 @@ one `GET /v1/checkout/sessions` page as `StripeReadClient` reads it (`2025-03-31
 
 ### Verified on live accounts
 
-Beyond the 310 automated tests (run against a local PostgreSQL 16), the tool was checked end to
+Beyond the 325 automated tests (run against a local PostgreSQL 16), the tool was checked end to
 end on December 1, 2026:
 
 - **Stripe sandbox, real webhooks.** `uvicorn` + `stripe listen --forward-to` (Stripe CLI
@@ -222,9 +229,13 @@ end on December 1, 2026:
   sandbox's payments produced all six finding types, with `dashboard.stripe.com/test/...` links.
   The test table, policy and role were removed afterwards.
 
+- **Dashboard links.** Opened in a signed-in browser on the sandbox: `/test/payments/pi_…`
+  showed the disputed payment (Stripe redirects `/test/...` to the active sandbox's
+  `/acct_…/test/...`). A `/test/search?query=cs_…` link returned "No search results found", so
+  reports no longer link Checkout Session ids.
+
 Not verified: live-mode keys and payments, Supabase's direct (non-pooler) connection, the
-transaction pooler (port 6543), and Slack/SMTP delivery from the n8n workflows. Dashboard links
-were checked for shape and for surviving the login redirect, not opened in a signed-in browser.
+transaction pooler (port 6543), and Slack/SMTP delivery from the n8n workflows.
 
 ## HTTP API
 

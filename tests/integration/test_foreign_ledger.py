@@ -262,7 +262,7 @@ def test_hostile_identifiers_and_ids_from_a_foreign_ledger(
     html = render_html(report)
     assert "<script>alert" not in html and "<img src=x" not in html
     assert "&lt;script&gt;" in html
-    assert "query=%3Cscript%3E" in html  # percent-encoded inside the Stripe search link
+    assert "dashboard.stripe.com/search" not in html  # a session id alone gets no link
     assert client_db.execute("SELECT to_regclass('x')").fetchone() == (None,)
 
 

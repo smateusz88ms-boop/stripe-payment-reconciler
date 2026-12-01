@@ -15,6 +15,7 @@ from reconciler.domain.reconcile import (
     Severity,
     StripePayment,
     affected_transactions,
+    dedupe_at_risk,
     reconcile,
 )
 from reconciler.domain.state_machine import is_fulfillable
@@ -79,11 +80,13 @@ class ReconciliationReport:
         findings: Iterable[Finding],
         business_name: str | None = None,
     ) -> ReconciliationReport:
-        """`stripe_payments` is everything fetched, margin included; it is filtered here."""
+        """`stripe_payments` is everything fetched, margin included; it is filtered here.
+        Findings are passed through `dedupe_at_risk`, so totals count each transaction and each
+        order once."""
         start, end = int(window_start.timestamp()), int(window_end.timestamp())
         mode_payments = [p for p in stripe_payments if p.livemode == livemode]
         in_window = [p for p in mode_payments if start <= p.created <= end]
-        findings = tuple(findings)
+        findings = tuple(dedupe_at_risk(findings, mode_payments))
         affected = affected_transactions(findings, mode_payments)
         window_keys = {f"cs:{p.checkout_session_id}" for p in in_window}
         outside_window = sum(1 for key in affected if key not in window_keys)
@@ -155,6 +158,7 @@ class ReconciliationReport:
             "severity": finding.severity.value,
             "order_ids": list(finding.order_ids),
             "occurred_at": _iso(finding.occurred_at),
+            "at_risk_counted_in": finding.at_risk_counted_in and finding.at_risk_counted_in.value,
             "dashboard_url": finding_url(finding, self.livemode),
         }
 

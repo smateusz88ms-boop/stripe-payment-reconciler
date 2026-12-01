@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 from reconciler.domain.reconcile import Finding
 
@@ -17,15 +17,11 @@ def payment_url(payment_intent_id: str, livemode: bool) -> str:
     return f"{dashboard_base(livemode)}/payments/{quote(payment_intent_id, safe='')}"
 
 
-def search_url(query: str, livemode: bool) -> str:
-    # Used only when there is no PaymentIntent (e.g. a session that was never paid). The query
-    # survives the Dashboard's login redirect; checked on a sandbox, not in a signed-in browser.
-    return f"{dashboard_base(livemode)}/search?{urlencode({'query': query})}"
-
-
 def finding_url(finding: Finding, livemode: bool) -> str | None:
+    """Links only to a payment page. A finding with only a Checkout Session id gets no link:
+    Dashboard search does not find `cs_` ids (signed-in sandbox check: "No search results
+    found"), so the report shows the id as text instead of sending the reader to an empty page.
+    On a sandbox, Stripe redirects `/test/...` to the active sandbox's `/acct_.../test/...`."""
     if finding.payment_intent_id:
         return payment_url(finding.payment_intent_id, livemode)
-    if finding.checkout_session_id:
-        return search_url(finding.checkout_session_id, livemode)
     return None
